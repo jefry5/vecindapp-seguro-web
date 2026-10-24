@@ -7,8 +7,8 @@ interface ViteTypeOptions {
 }
 
 interface ImportMetaEnv {
-  /** URL base de la API del backend. Reservada para la futura integración. */
-  readonly VITE_API_BASE_URL?: string
+  /** URL base de la API del backend (contratos-api.md rev. 1.3). Requerida por src/shared/api. */
+  readonly VITE_API_BASE_URL: string
 }
 
 interface ImportMeta {

@@ -10,7 +10,8 @@ hoy tienen uso; las demás se crean cuando la primera pieza real las necesite.
 ├── public/                Recursos estáticos servidos tal cual (favicon, robots.txt…)
 ├── src/
 │   ├── app/               Inicialización: App.tsx con el árbol de rutas
-│   ├── features/          Funcionalidades por módulo (vacío por ahora)
+│   ├── features/          Funcionalidades por módulo (acceso, centro-operativo)
+│   ├── shared/            Código reutilizado por 2+ módulos (api/ — cliente HTTP)
 │   ├── styles/            Estilos globales (global.css importa Tailwind)
 │   ├── main.tsx           Punto de entrada: monta React y BrowserRouter
 │   └── vite-env.d.ts      Tipos de variables de entorno VITE_*
@@ -21,14 +22,14 @@ hoy tienen uso; las demás se crean cuando la primera pieza real las necesite.
 
 ## Dónde crece el código
 
-| Necesidad                                             | Ubicación                           |
-| ----------------------------------------------------- | ----------------------------------- |
-| Rutas, proveedores y arranque de la app               | `src/app/`                          |
-| Una funcionalidad de negocio (pantallas, lógica, API) | `src/features/<modulo>/`            |
-| Código reutilizado por **dos o más** módulos          | `src/shared/` (crear cuando ocurra) |
-| Imágenes o SVG importados desde código                | `src/assets/` (crear cuando ocurra) |
-| Archivos servidos sin procesar                        | `public/`                           |
-| Estilos globales y tokens de Tailwind (`@theme`)      | `src/styles/global.css`             |
+| Necesidad                                             | Ubicación                                                                           |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Rutas, proveedores y arranque de la app               | `src/app/`                                                                          |
+| Una funcionalidad de negocio (pantallas, lógica, API) | `src/features/<modulo>/`                                                            |
+| Código reutilizado por **dos o más** módulos          | `src/shared/` (p. ej. `api/httpClient.ts`, usado por `acceso` y `centro-operativo`) |
+| Imágenes o SVG importados desde código                | `src/assets/` (crear cuando ocurra)                                                 |
+| Archivos servidos sin procesar                        | `public/`                                                                           |
+| Estilos globales y tokens de Tailwind (`@theme`)      | `src/styles/global.css`                                                             |
 
 ### Módulos en `src/features/`
 

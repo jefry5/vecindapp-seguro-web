@@ -1,0 +1,114 @@
+import { apiRequest, createIdempotencyKey } from '@/shared/api/httpClient'
+import {
+  isEventDetailResponse,
+  isEventPage,
+  type DecisionResult,
+  type DeliveryStatus,
+  type EventDetailResponse,
+  type EventPage,
+  type EvidenceAccess,
+} from './types'
+
+// Operaciones de contratos-api.md rev. 1.3 — Módulo 3 y 4 (líneas
+// 3477-4045, 4495-4494): EVT-LIST, EVT-GET, EVT-EVIDENCE, REV-DECIDE,
+// NTF-STATUS, NTF-RETRY.
+
+export type ListEventsFilter = {
+  reviewStatus?: 'pending' | 'confirmed' | 'dismissed'
+  q?: string
+  cursor?: string
+}
+
+export async function listEvents(
+  filter: ListEventsFilter = {},
+  signal?: AbortSignal,
+): Promise<EventPage> {
+  const params = new URLSearchParams()
+  if (filter.reviewStatus) params.set('review_status', filter.reviewStatus)
+  if (filter.q) params.set('q', filter.q)
+  if (filter.cursor) params.set('cursor', filter.cursor)
+  const query = params.toString()
+  const data = await apiRequest<unknown>(
+    `/api/v1/events${query ? `?${query}` : ''}`,
+    { signal },
+  )
+  if (!isEventPage(data)) {
+    throw new Error('Respuesta de EVT-LIST no coincide con el contrato.')
+  }
+  return data
+}
+
+export async function getEvent(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<EventDetailResponse> {
+  const data = await apiRequest<unknown>(
+    `/api/v1/events/${encodeURIComponent(eventId)}`,
+    { signal },
+  )
+  if (!isEventDetailResponse(data)) {
+    throw new Error('Respuesta de EVT-GET no coincide con el contrato.')
+  }
+  return data
+}
+
+export async function getEvidenceAccess(
+  eventId: string,
+  evidenceId: string,
+  signal?: AbortSignal,
+): Promise<EvidenceAccess> {
+  return apiRequest<EvidenceAccess>(
+    `/api/v1/events/${encodeURIComponent(eventId)}/evidence/${encodeURIComponent(evidenceId)}/access`,
+    { signal },
+  )
+}
+
+export type DecidePayload = {
+  outcome: 'confirmed' | 'dismissed'
+  expectedVersion: number
+  reason?: string
+  observation?: string
+}
+
+export async function decide(
+  eventId: string,
+  payload: DecidePayload,
+): Promise<DecisionResult> {
+  return apiRequest<DecisionResult>(
+    `/api/v1/events/${encodeURIComponent(eventId)}/decisions`,
+    {
+      method: 'POST',
+      idempotencyKey: createIdempotencyKey(),
+      body: {
+        outcome: payload.outcome,
+        expected_version: payload.expectedVersion,
+        reason: payload.reason ?? null,
+        observation: payload.observation ?? null,
+      },
+    },
+  )
+}
+
+export async function getDeliveryStatus(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<DeliveryStatus> {
+  return apiRequest<DeliveryStatus>(
+    `/api/v1/events/${encodeURIComponent(eventId)}/deliveries`,
+    { signal },
+  )
+}
+
+export async function retryDelivery(
+  eventId: string,
+  revision: number,
+): Promise<{ status: 'queued' }> {
+  return apiRequest<{ status: 'queued' }>(
+    `/api/v1/events/${encodeURIComponent(eventId)}/deliveries/retry`,
+    {
+      method: 'POST',
+      idempotencyKey: createIdempotencyKey(),
+      body: { revision },
+    },
+  )
+}
