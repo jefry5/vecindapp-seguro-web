@@ -1,6 +1,9 @@
 # features
 
 Una carpeta por funcionalidad del producto (`src/features/<modulo>/`).
-Todavía no existe ninguna: se crean en la actividad que implemente cada una.
+
+- `acceso/` (ME-66): login, registro con invitación y recuperación de
+  contraseña. Presentación y validación local únicamente — sin cliente HTTP
+  ni contrato de API todavía (ver resumen de la actividad).
 
 Reglas y ejemplos en [docs/estructura.md](../../docs/estructura.md).
