@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { AccessCard } from './components/AccessCard'
 import { TextField } from './components/TextField'
 import { PasswordField } from './components/PasswordField'
-import { Button } from './components/Button'
+import { Button } from '@/shared/components/Button'
 import { AuthLink } from './components/AuthLink'
 import { emailError, passwordRequiredError } from './validation'
 

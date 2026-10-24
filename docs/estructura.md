@@ -9,9 +9,9 @@ hoy tienen uso; las demás se crean cuando la primera pieza real las necesite.
 ├── docs/                  Documentación del proyecto
 ├── public/                Recursos estáticos servidos tal cual (favicon, robots.txt…)
 ├── src/
-│   ├── app/               Inicialización: App.tsx con el árbol de rutas
-│   ├── features/          Funcionalidades por módulo (acceso, centro-operativo)
-│   ├── shared/            Código reutilizado por 2+ módulos (api/ — cliente HTTP)
+│   ├── app/               Rutas (App.tsx) y composición (OperatorShell: cabecera + sesión)
+│   ├── features/          Funcionalidades por módulo (acceso, centro-operativo, cuenta, avisos)
+│   ├── shared/            Código reutilizado por 2+ módulos (api/, components/, hooks/, eventCatalog.ts)
 │   ├── styles/            Estilos globales (global.css importa Tailwind)
 │   ├── main.tsx           Punto de entrada: monta React y BrowserRouter
 │   └── vite-env.d.ts      Tipos de variables de entorno VITE_*
@@ -22,14 +22,14 @@ hoy tienen uso; las demás se crean cuando la primera pieza real las necesite.
 
 ## Dónde crece el código
 
-| Necesidad                                             | Ubicación                                                                           |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Rutas, proveedores y arranque de la app               | `src/app/`                                                                          |
-| Una funcionalidad de negocio (pantallas, lógica, API) | `src/features/<modulo>/`                                                            |
-| Código reutilizado por **dos o más** módulos          | `src/shared/` (p. ej. `api/httpClient.ts`, usado por `acceso` y `centro-operativo`) |
-| Imágenes o SVG importados desde código                | `src/assets/` (crear cuando ocurra)                                                 |
-| Archivos servidos sin procesar                        | `public/`                                                                           |
-| Estilos globales y tokens de Tailwind (`@theme`)      | `src/styles/global.css`                                                             |
+| Necesidad                                             | Ubicación                                                                                       |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Rutas, proveedores y arranque de la app               | `src/app/`                                                                                      |
+| Una funcionalidad de negocio (pantallas, lógica, API) | `src/features/<modulo>/`                                                                        |
+| Código reutilizado por **dos o más** módulos          | `src/shared/` (p. ej. `api/httpClient.ts`, `components/Dialog.tsx`, `hooks/useOnlineStatus.ts`) |
+| Imágenes o SVG importados desde código                | `src/assets/` (crear cuando ocurra)                                                             |
+| Archivos servidos sin procesar                        | `public/`                                                                                       |
+| Estilos globales y tokens de Tailwind (`@theme`)      | `src/styles/global.css`                                                                         |
 
 ### Módulos en `src/features/`
 
@@ -44,6 +44,12 @@ Reglas de dependencia:
 - Un módulo puede importar de `src/shared/`, pero no de otro módulo. Si dos
   módulos necesitan lo mismo, se mueve a `src/shared/`.
 - `src/shared/` no importa de `src/features/`.
+- `src/app/` sí puede importar de cualquier `src/features/*`: es la capa de
+  composición. Cuando varias pantallas comparten cabecera/sesión/diálogos
+  globales (p. ej. `OperatorShell`, que envuelve las rutas de
+  centro-operativo e historial con la cabecera y los diálogos de cuenta y
+  avisos), ese componente vive en `src/app/`, no en un módulo de feature —
+  así ningún módulo necesita importar de otro para abrirlos.
 
 ### Alias de importación
 

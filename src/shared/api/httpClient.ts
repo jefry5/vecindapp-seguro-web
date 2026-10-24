@@ -47,7 +47,7 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
 }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   body?: unknown
   signal?: AbortSignal
   /** Requerido por los comandos que contratos-api.md marca con Idempotency-Key R. */

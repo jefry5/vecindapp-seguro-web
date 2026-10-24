@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
-import { describeEventType, describeSeverity } from '../eventCatalog'
+import { describeEventType, describeSeverity } from '@/shared/eventCatalog'
 import type { EventSummary, ReviewStatus, Severity } from '../types'
 
 type QueueFilter = 'all' | 'pending' | 'history'
@@ -13,6 +13,8 @@ type QueuePanelProps = {
   onSearch: (query: string) => void
   loading: boolean
   error?: string
+  /** "/centro" o "/historial": a dónde enlaza cada fila ("/incidencias/:id"). */
+  basePath: string
   className?: string
 }
 
@@ -25,6 +27,7 @@ export function QueuePanel({
   onSearch,
   loading,
   error,
+  basePath,
   className,
 }: QueuePanelProps) {
   const [query, setQuery] = useState('')
@@ -103,6 +106,7 @@ export function QueuePanel({
             key={event.id}
             event={event}
             selected={event.id === selectedEventId}
+            basePath={basePath}
           />
         ))}
       </div>
@@ -168,9 +172,11 @@ function relativeTime(iso: string): string {
 function CaseRow({
   event,
   selected,
+  basePath,
 }: {
   event: EventSummary
   selected: boolean
+  basePath: string
 }) {
   const ink =
     event.review_status === 'pending'
@@ -178,7 +184,7 @@ function CaseRow({
       : REVIEW_INK[event.review_status]
   return (
     <Link
-      to={`/centro/incidencias/${event.id}`}
+      to={`${basePath}/incidencias/${event.id}`}
       className={`flex min-h-24 w-full flex-col gap-0.5 rounded-lg border p-2 ${
         selected
           ? 'border-2 border-brand-600 bg-brand-50'

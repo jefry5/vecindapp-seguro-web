@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { describeEventType, DISCARD_REASONS } from '../eventCatalog'
+import { describeEventType } from '@/shared/eventCatalog'
+import { DISCARD_REASONS } from '../eventCatalog'
 import type { EventDetail, EvidenceAccess } from '../types'
 
 type EvidencePanelProps = {
@@ -18,6 +19,8 @@ type EvidencePanelProps = {
   deciding: boolean
   decideError?: string
   online: boolean
+  /** "/centro" o "/historial" según de dónde se entró al detalle. */
+  backHref: string
   className?: string
 }
 
@@ -33,6 +36,7 @@ export function EvidencePanel({
   deciding,
   decideError,
   online,
+  backHref,
   className,
 }: EvidencePanelProps) {
   const [discardOpen, setDiscardOpen] = useState(false)
@@ -62,7 +66,7 @@ export function EvidencePanel({
       aria-label="Evidencia e incidencia"
     >
       <Link
-        to="/centro"
+        to={backHref}
         className="text-sm font-semibold text-brand-700 lg:hidden"
       >
         ← Volver a incidencias

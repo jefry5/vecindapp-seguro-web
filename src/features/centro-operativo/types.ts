@@ -6,8 +6,9 @@
 // "sus etiquetas de ejemplo no son un catálogo confirmado"). Un valor
 // desconocido se muestra de forma neutral, nunca se reinterpreta.
 
-export type Severity = 'high' | 'medium' | 'low'
-export type ReviewStatus = 'pending' | 'confirmed' | 'dismissed'
+import type { Severity, ReviewStatus } from '@/shared/eventCatalog'
+
+export type { Severity, ReviewStatus }
 export type EvidenceStatus = 'available' | 'unavailable' | 'processing'
 
 export type CameraRef = {

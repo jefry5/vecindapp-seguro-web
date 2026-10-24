@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
-import { Button } from './Button'
+import { Button } from '@/shared/components/Button'
 
 type ContextualDialogProps = {
   title: string

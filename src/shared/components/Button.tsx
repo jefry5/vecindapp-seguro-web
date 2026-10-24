@@ -5,6 +5,7 @@ type ButtonProps = ComponentPropsWithoutRef<'button'> & {
   fullWidth?: boolean
 }
 
+/** Figma: "Button" (37:23) / "Web / Decision button" (671:2315). Usado por acceso y cuenta. */
 export function Button({
   variant = 'primary',
   fullWidth = true,

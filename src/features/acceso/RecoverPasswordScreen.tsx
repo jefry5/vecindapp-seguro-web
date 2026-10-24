@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { AccessCard } from './components/AccessCard'
 import { TextField } from './components/TextField'
-import { Button } from './components/Button'
+import { Button } from '@/shared/components/Button'
 import { LinkButton } from './components/LinkButton'
 import { emailError } from './validation'
 

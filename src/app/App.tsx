@@ -3,9 +3,11 @@ import { LoginRoute } from '@/features/acceso/LoginRoute'
 import { RegisterRoute } from '@/features/acceso/RegisterRoute'
 import { RecoverPasswordRoute } from '@/features/acceso/RecoverPasswordRoute'
 import { CentroOperativoScreen } from '@/features/centro-operativo/CentroOperativoScreen'
+import { OperatorShell } from './OperatorShell'
 
-// Rutas de ME-66: acceso y centro operativo. Historial y cuenta quedan
-// pendientes (ver resumen de la actividad).
+// Rutas de ME-66: acceso, centro operativo e historial (bajo OperatorShell:
+// cabecera + sesión + diálogos de cuenta/avisos). Avisos/notificaciones
+// como pantalla propia queda pendiente (hoy es el diálogo del header).
 export function App() {
   return (
     <Routes>
@@ -13,11 +15,21 @@ export function App() {
       <Route path="/iniciar-sesion" element={<LoginRoute />} />
       <Route path="/registro" element={<RegisterRoute />} />
       <Route path="/recuperar-contrasena" element={<RecoverPasswordRoute />} />
-      <Route path="/centro" element={<CentroOperativoScreen />} />
-      <Route
-        path="/centro/incidencias/:eventId"
-        element={<CentroOperativoScreen />}
-      />
+      <Route element={<OperatorShell />}>
+        <Route path="/centro" element={<CentroOperativoScreen />} />
+        <Route
+          path="/centro/incidencias/:eventId"
+          element={<CentroOperativoScreen />}
+        />
+        <Route
+          path="/historial"
+          element={<CentroOperativoScreen defaultFilter="history" />}
+        />
+        <Route
+          path="/historial/incidencias/:eventId"
+          element={<CentroOperativoScreen defaultFilter="history" />}
+        />
+      </Route>
     </Routes>
   )
 }
