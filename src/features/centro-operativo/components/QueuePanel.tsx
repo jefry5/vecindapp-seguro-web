@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import { describeEventType, describeSeverity } from '../eventCatalog'
 import type { EventSummary, ReviewStatus, Severity } from '../types'
@@ -29,9 +29,15 @@ export function QueuePanel({
 }: QueuePanelProps) {
   const [query, setQuery] = useState('')
 
+  // Debounce: evita una petición EVT-LIST por cada tecla.
+  useEffect(() => {
+    const timeout = setTimeout(() => onSearch(query), 300)
+    return () => clearTimeout(timeout)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query])
+
   function handleSearchChange(event: ChangeEvent<HTMLInputElement>) {
     setQuery(event.target.value)
-    onSearch(event.target.value)
   }
 
   return (

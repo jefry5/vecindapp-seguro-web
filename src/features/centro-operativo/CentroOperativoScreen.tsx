@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { getCurrentAccount, logout } from '@/features/acceso/api'
+import { getCurrentAccount, logout } from '@/shared/api/session'
 import { ApiError, NetworkError } from '@/shared/api/httpClient'
 import type { Account } from '@/shared/api/types'
+import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
 import { AppHeader } from './components/AppHeader'
 import { ContextPanel } from './components/ContextPanel'
 import { EvidencePanel } from './components/EvidencePanel'
@@ -17,6 +18,11 @@ import type {
 
 type QueueFilter = 'all' | 'pending' | 'history'
 
+// EVT-LIST no ofrece un filtro "no pendiente": para Historial se pagina
+// localmente hasta juntar un lote razonable o agotar el cursor.
+const HISTORY_PAGE_TARGET = 20
+const HISTORY_MAX_PAGES = 5
+
 // Figma: 02 · INCIDENCIAS — Cola y revisión (639:2926 desktop, 639:2932
 // tablet, 639:2938 móvil). Layout de 3 columnas desde `lg` (1024px, igual
 // en tablet y desktop); en móvil es maestro-detalle (cola o detalle, nunca
@@ -24,6 +30,7 @@ type QueueFilter = 'all' | 'pending' | 'history'
 export function CentroOperativoScreen() {
   const { eventId } = useParams<{ eventId?: string }>()
   const navigate = useNavigate()
+  const online = useOnlineStatus()
 
   const [account, setAccount] = useState<Account | null>(null)
   const [sessionError, setSessionError] = useState<string>()
@@ -38,6 +45,7 @@ export function CentroOperativoScreen() {
   const [activity, setActivity] = useState<ActivityEntry[]>([])
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string>()
+  const [detailRefreshToken, setDetailRefreshToken] = useState(0)
 
   const [evidence, setEvidence] = useState<EvidenceAccess | null>(null)
   const [evidenceError, setEvidenceError] = useState<string>()
@@ -45,22 +53,6 @@ export function CentroOperativoScreen() {
 
   const [deciding, setDeciding] = useState(false)
   const [decideError, setDecideError] = useState<string>()
-  const [online, setOnline] = useState(() => navigator.onLine)
-
-  useEffect(() => {
-    function goOnline() {
-      setOnline(true)
-    }
-    function goOffline() {
-      setOnline(false)
-    }
-    window.addEventListener('online', goOnline)
-    window.addEventListener('offline', goOffline)
-    return () => {
-      window.removeEventListener('online', goOnline)
-      window.removeEventListener('offline', goOffline)
-    }
-  }, [])
 
   const handleSessionExpired = useCallback(() => {
     void navigate('/iniciar-sesion', { replace: true })
@@ -99,16 +91,36 @@ export function CentroOperativoScreen() {
       setQueueLoading(true)
       setQueueError(undefined)
     })
-    const reviewStatus = filter === 'pending' ? 'pending' : undefined
-    listEvents({ reviewStatus, q: query || undefined }, controller.signal)
-      .then((page) => {
-        if (cancelled) return
-        const items =
-          filter === 'history'
-            ? page.items.filter((e) => e.review_status !== 'pending')
-            : page.items
-        setEvents(items)
-      })
+
+    async function run() {
+      if (filter === 'history') {
+        const collected: EventSummary[] = []
+        let cursor: string | undefined
+        for (let page = 0; page < HISTORY_MAX_PAGES; page += 1) {
+          const result = await listEvents(
+            { q: query || undefined, cursor },
+            controller.signal,
+          )
+          collected.push(
+            ...result.items.filter((e) => e.review_status !== 'pending'),
+          )
+          if (!result.next_cursor || collected.length >= HISTORY_PAGE_TARGET) {
+            break
+          }
+          cursor = result.next_cursor
+        }
+        if (!cancelled) setEvents(collected)
+        return
+      }
+      const reviewStatus = filter === 'pending' ? 'pending' : undefined
+      const result = await listEvents(
+        { reviewStatus, q: query || undefined },
+        controller.signal,
+      )
+      if (!cancelled) setEvents(result.items)
+    }
+
+    run()
       .catch((error: unknown) => {
         if (
           cancelled ||
@@ -124,13 +136,16 @@ export function CentroOperativoScreen() {
       .finally(() => {
         if (!cancelled) setQueueLoading(false)
       })
+
     return () => {
       cancelled = true
       controller.abort()
     }
   }, [filter, query, handleSessionExpired])
 
-  // EVT-GET
+  // EVT-GET. `detailRefreshToken` permite reintentar sin cambiar de caso
+  // (p. ej. cuando la evidencia está "processing"/"unavailable" y se quiere
+  // volver a comprobar el estado del evento).
   useEffect(() => {
     let cancelled = false
     if (!eventId) {
@@ -175,9 +190,11 @@ export function CentroOperativoScreen() {
       cancelled = true
       controller.abort()
     }
-  }, [eventId, handleSessionExpired])
+  }, [eventId, handleSessionExpired, detailRefreshToken])
 
-  // EVT-EVIDENCE
+  // EVT-EVIDENCE. Solo se llama cuando el evento reporta evidencia
+  // "available"; "processing"/"unavailable" se reintentan recargando el
+  // evento (detailRefreshToken), no este efecto.
   useEffect(() => {
     let cancelled = false
     if (
@@ -206,6 +223,10 @@ export function CentroOperativoScreen() {
           (error instanceof DOMException && error.name === 'AbortError')
         )
           return
+        if (error instanceof ApiError && error.status === 401) {
+          handleSessionExpired()
+          return
+        }
         setEvidenceError(describeLoadError(error))
       })
     return () => {
@@ -218,6 +239,7 @@ export function CentroOperativoScreen() {
     detail?.evidence?.id,
     detail?.evidence?.status,
     evidenceRequestToken,
+    handleSessionExpired,
   ])
 
   async function handleDecide(
@@ -333,6 +355,7 @@ export function CentroOperativoScreen() {
                   evidence={evidence}
                   evidenceError={evidenceError}
                   onRetryEvidence={() => setEvidenceRequestToken((t) => t + 1)}
+                  onRetryEvent={() => setDetailRefreshToken((t) => t + 1)}
                   onDecide={handleDecide}
                   deciding={deciding}
                   decideError={decideError}

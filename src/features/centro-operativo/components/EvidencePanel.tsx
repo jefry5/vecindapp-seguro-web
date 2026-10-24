@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { describeEventType, DISCARD_REASONS } from '../eventCatalog'
 import type { EventDetail, EvidenceAccess } from '../types'
@@ -7,7 +7,10 @@ type EvidencePanelProps = {
   event: EventDetail
   evidence: EvidenceAccess | null
   evidenceError?: string
+  /** Reintenta EVT-EVIDENCE: solo tiene sentido cuando el estado es "available" pero la petición falló. */
   onRetryEvidence: () => void
+  /** Reintenta EVT-GET: para "processing"/"unavailable", donde hay que volver a comprobar el evento, no la evidencia. */
+  onRetryEvent: () => void
   onDecide: (
     outcome: 'confirmed' | 'dismissed',
     extra?: { reason?: string; observation?: string },
@@ -25,6 +28,7 @@ export function EvidencePanel({
   evidence,
   evidenceError,
   onRetryEvidence,
+  onRetryEvent,
   onDecide,
   deciding,
   decideError,
@@ -32,7 +36,9 @@ export function EvidencePanel({
   className,
 }: EvidencePanelProps) {
   const [discardOpen, setDiscardOpen] = useState(false)
-  const canDecide = event.review_status === 'pending' && online && !deciding
+  const discardTriggerRef = useRef<HTMLButtonElement>(null)
+  const canDecide =
+    event.review_status === 'pending' && online && !deciding && !discardOpen
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -44,6 +50,11 @@ export function EvidencePanel({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [canDecide, onDecide])
+
+  function closeDiscard() {
+    setDiscardOpen(false)
+    discardTriggerRef.current?.focus()
+  }
 
   return (
     <section
@@ -76,7 +87,8 @@ export function EvidencePanel({
         status={event.evidence?.status ?? null}
         evidence={evidence}
         error={evidenceError}
-        onRetry={onRetryEvidence}
+        onRetryEvent={onRetryEvent}
+        onRetryEvidence={onRetryEvidence}
       />
 
       {!online ? (
@@ -99,6 +111,7 @@ export function EvidencePanel({
             </p>
             <div className="flex justify-end gap-3">
               <button
+                ref={discardTriggerRef}
                 type="button"
                 disabled={!canDecide}
                 onClick={() => setDiscardOpen(true)}
@@ -131,7 +144,7 @@ export function EvidencePanel({
       {discardOpen ? (
         <DiscardDialog
           eventLabel={`${describeEventType(event.type)} · ${event.id}`}
-          onCancel={() => setDiscardOpen(false)}
+          onCancel={closeDiscard}
           onConfirm={(reason, observation) => {
             setDiscardOpen(false)
             void onDecide('dismissed', { reason, observation })
@@ -146,12 +159,14 @@ function EvidenceMedia({
   status,
   evidence,
   error,
-  onRetry,
+  onRetryEvent,
+  onRetryEvidence,
 }: {
   status: 'available' | 'unavailable' | 'processing' | null
   evidence: EvidenceAccess | null
   error?: string
-  onRetry: () => void
+  onRetryEvent: () => void
+  onRetryEvidence: () => void
 }) {
   if (!status) {
     return (
@@ -176,7 +191,7 @@ function EvidenceMedia({
         <p className="text-sm">Video no disponible.</p>
         <button
           type="button"
-          onClick={onRetry}
+          onClick={onRetryEvent}
           className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold"
         >
           Reintentar
@@ -192,7 +207,7 @@ function EvidenceMedia({
         </p>
         <button
           type="button"
-          onClick={onRetry}
+          onClick={onRetryEvidence}
           className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold"
         >
           Reintentar
@@ -233,16 +248,32 @@ function DiscardDialog({
 }) {
   const [reason, setReason] = useState<string>()
   const [observation, setObservation] = useState('')
+  const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    dialogRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') onCancel()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [onCancel])
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Descartar incidencia"
-        className="flex w-full max-w-[480px] flex-col gap-4 rounded-xl border border-neutral-200 bg-white p-6"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="flex w-full max-w-[480px] flex-col gap-4 rounded-xl border border-neutral-200 bg-white p-6 outline-none"
       >
-        <p className="text-[22px] font-semibold text-neutral-900">
+        <p id={titleId} className="text-[22px] font-semibold text-neutral-900">
           Descartar incidencia
         </p>
         <p className="text-base font-semibold text-neutral-900">{eventLabel}</p>

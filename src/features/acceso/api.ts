@@ -98,21 +98,5 @@ export async function recoverPassword(email: string): Promise<void> {
   })
 }
 
-export async function getCurrentAccount(
-  signal?: AbortSignal,
-): Promise<{ account: Account }> {
-  const data = await apiRequest<{ account: unknown; preferences: unknown }>(
-    '/api/v1/me',
-    { signal },
-  )
-  if (!isAccount(data.account)) {
-    throw new Error('Respuesta de AUTH-ME no coincide con el contrato.')
-  }
-  return { account: data.account }
-}
-
-export async function logout(): Promise<void> {
-  await apiRequest<void>('/api/v1/access/sessions/current', {
-    method: 'DELETE',
-  })
-}
+// AUTH-ME / AUTH-LOGOUT viven en src/shared/api/session.ts: los necesita
+// también centro-operativo y un módulo no debe importar de otro.

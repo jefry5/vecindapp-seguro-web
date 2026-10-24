@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import type { Account } from '@/shared/api/types'
+import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
 
 type AppHeaderProps = {
   account: Account | null
@@ -40,17 +41,41 @@ function AccountMenu({
   onLogout: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  function closeAndRefocus() {
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  // Escape en el contenedor: captura el evento sin importar qué elemento
+  // interno tenga el foco (botón o "Cerrar sesión").
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') closeAndRefocus()
+  }
+
+  // Cierra al perder el foco fuera del menú (clic afuera o Tab hacia otro
+  // control), sin interferir con moverse entre el botón y "Cerrar sesión".
+  function handleBlur(event: FocusEvent<HTMLDivElement>) {
+    if (!containerRef.current?.contains(event.relatedTarget)) {
+      setOpen(false)
+    }
+  }
 
   return (
-    <div className="relative shrink-0">
+    <div
+      ref={containerRef}
+      className="relative shrink-0"
+      onKeyDown={handleKeyDown}
+      onBlur={handleBlur}
+    >
       <button
+        ref={triggerRef}
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((current) => !current)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false)
-        }}
         className="h-11 rounded-xl border border-neutral-200 bg-white px-5 text-sm font-semibold text-brand-700"
       >
         {account.name} ▾
@@ -75,25 +100,4 @@ function AccountMenu({
       ) : null}
     </div>
   )
-}
-
-function useOnlineStatus(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine)
-
-  useEffect(() => {
-    function handleOnline() {
-      setOnline(true)
-    }
-    function handleOffline() {
-      setOnline(false)
-    }
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
-    return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
-    }
-  }, [])
-
-  return online
 }
