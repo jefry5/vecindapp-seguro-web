@@ -114,3 +114,31 @@ export async function apiRequest<T>(
 export function createIdempotencyKey(): string {
   return crypto.randomUUID()
 }
+
+/**
+ * Mensaje uniforme para errores de red/API — una sola fuente para que un
+ * mismo código de estado no muestre un copy distinto según qué pantalla lo
+ * capturó. `overrides` permite un mensaje específico para un status dado
+ * (p. ej. 422 con el motivo exacto del campo).
+ */
+export function describeApiError(
+  error: unknown,
+  overrides?: Partial<Record<number, string>>,
+): string {
+  if (error instanceof ApiError) {
+    if (overrides?.[error.status]) return overrides[error.status]!
+    if (error.status === 401)
+      return 'Tu sesión expiró. Vuelve a iniciar sesión.'
+    if (error.status === 403) return 'No tienes permiso para esta acción.'
+    if (error.status === 404) return 'El recurso no está disponible.'
+    if (error.status === 409) return 'El recurso tiene un conflicto de versión.'
+    if (error.status === 429)
+      return 'Demasiados intentos. Intenta de nuevo en unos minutos.'
+    if (error.status === 503)
+      return 'El servicio no está disponible en este momento.'
+    return error.message
+  }
+  if (error instanceof NetworkError)
+    return 'No se pudo conectar con el servidor.'
+  return 'Ocurrió un error inesperado.'
+}

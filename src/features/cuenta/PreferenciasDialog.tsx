@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { useOperatorSession } from '@/shared/context/OperatorSessionContext'
 import { Dialog } from '@/shared/components/Dialog'
 import { Button } from '@/shared/components/Button'
-import { ApiError, NetworkError } from '@/shared/api/httpClient'
+import { ApiError, describeApiError } from '@/shared/api/httpClient'
 import { updatePreferences } from '@/shared/api/session'
 import type { Preferences } from '@/shared/api/types'
 
@@ -51,6 +52,7 @@ function PreferenciasView({
   onChanged: (preferences: Preferences) => void
   onRequestPermission: () => void
 }) {
+  const { onSessionExpired } = useOperatorSession()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
   const permission =
@@ -66,7 +68,11 @@ function PreferenciasView({
       })
       onChanged(next)
     } catch (err) {
-      setError(describeError(err))
+      if (err instanceof ApiError && err.status === 401) {
+        onSessionExpired()
+        return
+      }
+      setError(describeApiError(err))
     } finally {
       setSaving(false)
     }
@@ -153,11 +159,4 @@ function NotificationPermissionView({
       </Button>
     </Dialog>
   )
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof ApiError) return error.message
-  if (error instanceof NetworkError)
-    return 'No se pudo conectar con el servidor.'
-  return 'Ocurrió un error inesperado.'
 }

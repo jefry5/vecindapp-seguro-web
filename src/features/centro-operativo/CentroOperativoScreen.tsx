@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { useOperatorSession } from '@/app/OperatorSessionContext'
-import { ApiError, NetworkError } from '@/shared/api/httpClient'
+import { useOperatorSession } from '@/shared/context/OperatorSessionContext'
+import { ApiError, describeApiError } from '@/shared/api/httpClient'
 import { Dialog } from '@/shared/components/Dialog'
 import { Button } from '@/shared/components/Button'
 import { ContextPanel } from './components/ContextPanel'
@@ -40,7 +40,7 @@ export function CentroOperativoScreen({
 }: CentroOperativoScreenProps) {
   const { eventId } = useParams<{ eventId?: string }>()
   const navigate = useNavigate()
-  const { online } = useOperatorSession()
+  const { online, onSessionExpired } = useOperatorSession()
 
   const [events, setEvents] = useState<EventSummary[]>([])
   const [queueLoading, setQueueLoading] = useState(true)
@@ -62,10 +62,6 @@ export function CentroOperativoScreen({
 
   const [deciding, setDeciding] = useState(false)
   const [decideError, setDecideError] = useState<string>()
-
-  const handleSessionExpired = useCallback(() => {
-    void navigate('/iniciar-sesion', { replace: true })
-  }, [navigate])
 
   // EVT-LIST. El reset de loading/error se difiere a un microtask: llamar
   // setState de forma síncrona en el cuerpo del efecto dispara un render en
@@ -117,10 +113,10 @@ export function CentroOperativoScreen({
         )
           return
         if (error instanceof ApiError && error.status === 401) {
-          handleSessionExpired()
+          onSessionExpired()
           return
         }
-        setQueueError(describeLoadError(error))
+        setQueueError(describeApiError(error))
       })
       .finally(() => {
         if (!cancelled) setQueueLoading(false)
@@ -130,7 +126,7 @@ export function CentroOperativoScreen({
       cancelled = true
       controller.abort()
     }
-  }, [filter, query, historyStatus, handleSessionExpired])
+  }, [filter, query, historyStatus, onSessionExpired])
 
   // EVT-GET. `detailRefreshToken` permite reintentar sin cambiar de caso
   // (p. ej. cuando la evidencia está "processing"/"unavailable" y se quiere
@@ -167,10 +163,10 @@ export function CentroOperativoScreen({
         )
           return
         if (error instanceof ApiError && error.status === 401) {
-          handleSessionExpired()
+          onSessionExpired()
           return
         }
-        setDetailError(describeLoadError(error))
+        setDetailError(describeApiError(error))
       })
       .finally(() => {
         if (!cancelled) setDetailLoading(false)
@@ -179,7 +175,7 @@ export function CentroOperativoScreen({
       cancelled = true
       controller.abort()
     }
-  }, [eventId, handleSessionExpired, detailRefreshToken])
+  }, [eventId, onSessionExpired, detailRefreshToken])
 
   // EVT-EVIDENCE. Solo se llama cuando el evento reporta evidencia
   // "available"; "processing"/"unavailable" se reintentan recargando el
@@ -213,10 +209,10 @@ export function CentroOperativoScreen({
         )
           return
         if (error instanceof ApiError && error.status === 401) {
-          handleSessionExpired()
+          onSessionExpired()
           return
         }
-        setEvidenceError(describeLoadError(error))
+        setEvidenceError(describeApiError(error))
       })
     return () => {
       cancelled = true
@@ -228,7 +224,7 @@ export function CentroOperativoScreen({
     detail?.evidence?.id,
     detail?.evidence?.status,
     evidenceRequestToken,
-    handleSessionExpired,
+    onSessionExpired,
   ])
 
   async function handleDecide(
@@ -251,20 +247,24 @@ export function CentroOperativoScreen({
         version: result.version,
         decision: result.decision,
       })
+      // El filtro "Pendientes" ya no debe mostrar este caso una vez decidido
+      // (EVT-LIST lo había traído filtrado por review_status=pending).
       setEvents((current) =>
-        current.map((e) =>
-          e.id === eventId
-            ? {
-                ...e,
-                review_status: result.review_status,
-                version: result.version,
-              }
-            : e,
-        ),
+        filter === 'pending'
+          ? current.filter((e) => e.id !== eventId)
+          : current.map((e) =>
+              e.id === eventId
+                ? {
+                    ...e,
+                    review_status: result.review_status,
+                    version: result.version,
+                  }
+                : e,
+            ),
       )
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        handleSessionExpired()
+        onSessionExpired()
         return
       }
       if (
@@ -272,15 +272,17 @@ export function CentroOperativoScreen({
         (error.code === 'VERSION_CONFLICT' ||
           error.code === 'EVENT_ALREADY_DECIDED')
       ) {
-        setDecideError(
-          'El caso fue actualizado por otra autoridad. Se actualizó con el estado vigente.',
-        )
         try {
           const fresh = await getEvent(eventId)
           setDetail(fresh.event)
           setActivity(fresh.activity)
+          setDecideError(
+            'El caso fue actualizado por otra autoridad. Se actualizó con el estado vigente.',
+          )
         } catch {
-          // El estado vigente queda pendiente; el error ya es visible.
+          setDecideError(
+            'El caso fue actualizado por otra autoridad, pero no se pudo recargar su estado vigente. Actualiza la página.',
+          )
         }
       } else if (
         error instanceof ApiError &&
@@ -288,7 +290,7 @@ export function CentroOperativoScreen({
       ) {
         setDecideError('Selecciona un motivo de descarte.')
       } else {
-        setDecideError(describeLoadError(error))
+        setDecideError(describeApiError(error))
       }
     } finally {
       setDeciding(false)
@@ -298,6 +300,18 @@ export function CentroOperativoScreen({
   const showQueueOnMobile = !eventId
   const heading = filter === 'history' ? 'Historial' : 'Centro de vigilancia'
   const basePath = filter === 'history' ? '/historial' : '/centro'
+
+  // Las pestañas Todas/Pendientes/Historial solo cambiaban el estado local:
+  // la URL se quedaba en /centro o /historial mientras basePath/heading
+  // seguían el filtro, desincronizando los enlaces de la bandeja de la ruta
+  // visible. Navegar a la lista del nuevo basePath mantiene ambos juntos.
+  function handleFilterChange(next: QueueFilter) {
+    const nextBasePath = next === 'history' ? '/historial' : '/centro'
+    setFilter(next)
+    if (nextBasePath !== basePath) {
+      void navigate(nextBasePath)
+    }
+  }
 
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
@@ -321,7 +335,7 @@ export function CentroOperativoScreen({
           events={events}
           selectedEventId={eventId}
           filter={filter}
-          onFilterChange={setFilter}
+          onFilterChange={handleFilterChange}
           onSearch={setQuery}
           loading={queueLoading}
           error={queueError}
@@ -410,19 +424,4 @@ export function CentroOperativoScreen({
       ) : null}
     </main>
   )
-}
-
-function describeLoadError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403)
-      return 'No tienes permiso para consultar este recurso.'
-    if (error.status === 404) return 'El recurso no está disponible.'
-    if (error.status === 409) return 'El recurso tiene un conflicto de versión.'
-    if (error.status === 503)
-      return 'El servicio no está disponible en este momento.'
-    return error.message
-  }
-  if (error instanceof NetworkError)
-    return 'No se pudo conectar con el servidor.'
-  return 'Ocurrió un error inesperado.'
 }

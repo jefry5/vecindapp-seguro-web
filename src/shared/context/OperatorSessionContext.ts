@@ -6,6 +6,8 @@ export type OperatorSession = {
   preferences: Preferences | null
   online: boolean
   onPreferencesChanged: (preferences: Preferences) => void
+  /** Única fuente de "sesión expirada → /iniciar-sesion"; todo 401 debe pasar por aquí. */
+  onSessionExpired: () => void
 }
 
 export const OperatorSessionContext = createContext<OperatorSession | null>(

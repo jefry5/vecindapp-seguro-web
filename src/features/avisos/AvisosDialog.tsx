@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useOperatorSession } from '@/shared/context/OperatorSessionContext'
 import { Dialog } from '@/shared/components/Dialog'
 import { Button } from '@/shared/components/Button'
-import { ApiError, NetworkError } from '@/shared/api/httpClient'
+import { ApiError, describeApiError } from '@/shared/api/httpClient'
 import { describeEventType, describeSeverity } from '@/shared/eventCatalog'
 import { listAuthorityNotices } from './api'
 import type { Notice } from './types'
@@ -21,6 +22,7 @@ export function AvisosDialog({
   onOpenPreferences,
 }: AvisosDialogProps) {
   const navigate = useNavigate()
+  const { onSessionExpired } = useOperatorSession()
   const [notices, setNotices] = useState<Notice[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
@@ -31,11 +33,15 @@ export function AvisosDialog({
       .then((page) => setNotices(page.items))
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
-        setError(describeError(error))
+        if (error instanceof ApiError && error.status === 401) {
+          onSessionExpired()
+          return
+        }
+        setError(describeApiError(error))
       })
       .finally(() => setLoading(false))
     return () => controller.abort()
-  }, [])
+  }, [onSessionExpired])
 
   function openCase(eventId: string) {
     onClose()
@@ -102,14 +108,4 @@ function relativeTime(iso: string): string {
   if (minutes < 60) return `Hace ${minutes} min`
   const hours = Math.round(minutes / 60)
   return `Hace ${hours} h`
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Tu sesión expiró.'
-    return error.message
-  }
-  if (error instanceof NetworkError)
-    return 'No se pudo conectar con el servidor.'
-  return 'Ocurrió un error inesperado.'
 }

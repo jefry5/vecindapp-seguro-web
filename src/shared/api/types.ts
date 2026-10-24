@@ -26,6 +26,16 @@ export type Preferences = {
   vibration: boolean
 }
 
+function isScope(value: unknown): value is Scope {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  return (
+    Array.isArray(v.business_ids) &&
+    Array.isArray(v.region_ids) &&
+    (v.institution_id === null || typeof v.institution_id === 'string')
+  )
+}
+
 export function isAccount(value: unknown): value is Account {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
@@ -34,7 +44,9 @@ export function isAccount(value: unknown): value is Account {
     typeof v.name === 'string' &&
     typeof v.email === 'string' &&
     (v.role === 'negocio' || v.role === 'autoridad') &&
-    typeof v.status === 'string'
+    typeof v.status === 'string' &&
+    isScope(v.scope) &&
+    (v.scope_label === null || typeof v.scope_label === 'string')
   )
 }
 

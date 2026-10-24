@@ -1,6 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { describeEventType } from '@/shared/eventCatalog'
+import { Dialog } from '@/shared/components/Dialog'
+import { Button } from '@/shared/components/Button'
 import { DISCARD_REASONS } from '../eventCatalog'
 import type { EventDetail, EvidenceAccess } from '../types'
 
@@ -46,10 +48,18 @@ export function EvidencePanel({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && canDecide) {
-        e.preventDefault()
-        void onDecide('confirmed')
+      if (!((e.ctrlKey || e.metaKey) && e.key === 'Enter') || !canDecide) {
+        return
       }
+      // canDecide solo conoce el propio diálogo de descarte; OperatorShell
+      // puede tener Cuenta/Avisos/Preferencias abiertos por encima sin que
+      // este componente lo sepa. Comprobar el DOM evita confirmar una
+      // decisión mientras el operador está en otro diálogo.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return
+      }
+      e.preventDefault()
+      void onDecide('confirmed')
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -252,89 +262,55 @@ function DiscardDialog({
 }) {
   const [reason, setReason] = useState<string>()
   const [observation, setObservation] = useState('')
-  const titleId = useId()
-  const dialogRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    dialogRef.current?.focus()
-  }, [])
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onCancel()
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [onCancel])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4">
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="flex w-full max-w-[480px] flex-col gap-4 rounded-xl border border-neutral-200 bg-white p-6 outline-none"
-      >
-        <p id={titleId} className="text-[22px] font-semibold text-neutral-900">
-          Descartar incidencia
-        </p>
-        <p className="text-base font-semibold text-neutral-900">{eventLabel}</p>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="sr-only">Motivo del descarte</legend>
-          {DISCARD_REASONS.map((option) => (
-            <label
-              key={option.code}
-              className={`flex min-h-13 cursor-pointer items-center gap-3 rounded-lg border p-3 ${
-                reason === option.code
-                  ? 'border-brand-700 bg-brand-50'
-                  : 'border-neutral-200 bg-white'
-              }`}
-            >
-              <input
-                type="radio"
-                name="discard-reason"
-                value={option.code}
-                checked={reason === option.code}
-                onChange={() => setReason(option.code)}
-                className="size-5"
-              />
-              <span className="text-sm text-neutral-900">{option.label}</span>
-            </label>
-          ))}
-        </fieldset>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[15px] font-semibold text-midnight-900">
-            Observación (opcional)
-          </span>
-          <input
-            type="text"
-            value={observation}
-            onChange={(event) => setObservation(event.target.value)}
-            className="h-[52px] w-full rounded-xl border border-neutral-200 px-4 text-[15px]"
-          />
-        </label>
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="h-11 rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-900"
+    <Dialog title="Descartar incidencia" onClose={onCancel}>
+      <p className="text-base font-semibold text-neutral-900">{eventLabel}</p>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="sr-only">Motivo del descarte</legend>
+        {DISCARD_REASONS.map((option) => (
+          <label
+            key={option.code}
+            className={`flex min-h-13 cursor-pointer items-center gap-3 rounded-lg border p-3 ${
+              reason === option.code
+                ? 'border-brand-700 bg-brand-50'
+                : 'border-neutral-200 bg-white'
+            }`}
           >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={!reason}
-            onClick={() =>
-              reason && onConfirm(reason, observation || undefined)
-            }
-            className="h-11 flex-1 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
-          >
-            Registrar descarte
-          </button>
-        </div>
+            <input
+              type="radio"
+              name="discard-reason"
+              value={option.code}
+              checked={reason === option.code}
+              onChange={() => setReason(option.code)}
+              className="size-5"
+            />
+            <span className="text-sm text-neutral-900">{option.label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[15px] font-semibold text-midnight-900">
+          Observación (opcional)
+        </span>
+        <input
+          type="text"
+          value={observation}
+          onChange={(event) => setObservation(event.target.value)}
+          className="h-[52px] w-full rounded-xl border border-neutral-200 px-4 text-[15px]"
+        />
+      </label>
+      <div className="flex gap-3">
+        <Button variant="secondary" onClick={onCancel}>
+          Cancelar
+        </Button>
+        <Button
+          disabled={!reason}
+          onClick={() => reason && onConfirm(reason, observation || undefined)}
+        >
+          Registrar descarte
+        </Button>
       </div>
-    </div>
+    </Dialog>
   )
 }

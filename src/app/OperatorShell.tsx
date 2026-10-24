@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, useNavigate } from 'react-router'
 import { getCurrentAccount, logout } from '@/shared/api/session'
 import { ApiError, NetworkError } from '@/shared/api/httpClient'
@@ -8,14 +8,15 @@ import { CuentaDialog } from '@/features/cuenta/CuentaDialog'
 import { PreferenciasDialog } from '@/features/cuenta/PreferenciasDialog'
 import { AvisosDialog } from '@/features/avisos/AvisosDialog'
 import { OperatorHeader } from './OperatorHeader'
-import { OperatorSessionContext } from './OperatorSessionContext'
+import { OperatorSessionContext } from '@/shared/context/OperatorSessionContext'
 
 type DialogKind = 'cuenta' | 'avisos' | 'preferencias' | null
 
 // Capa de composición (src/app/ puede importar de src/features/*; un
 // módulo de features no puede importar de otro — docs/estructura.md).
-// Centraliza AUTH-ME y los diálogos que el header abre, para que
-// centro-operativo deje de pedir sesión por su cuenta.
+// Centraliza AUTH-ME, el 401→/iniciar-sesion (única fuente: todo consumidor
+// de la API lee `onSessionExpired` de aquí en vez de redefinirlo) y los
+// diálogos que el header abre.
 export function OperatorShell() {
   const navigate = useNavigate()
   const online = useOnlineStatus()
@@ -60,15 +61,19 @@ export function OperatorShell() {
     }
   }
 
+  const sessionValue = useMemo(
+    () => ({
+      account,
+      preferences,
+      online,
+      onPreferencesChanged: setPreferences,
+      onSessionExpired: handleSessionExpired,
+    }),
+    [account, preferences, online, handleSessionExpired],
+  )
+
   return (
-    <OperatorSessionContext.Provider
-      value={{
-        account,
-        preferences,
-        online,
-        onPreferencesChanged: setPreferences,
-      }}
-    >
+    <OperatorSessionContext.Provider value={sessionValue}>
       <div className="flex min-h-svh flex-col bg-neutral-50">
         <OperatorHeader
           account={account}
