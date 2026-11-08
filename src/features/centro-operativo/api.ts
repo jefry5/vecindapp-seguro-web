@@ -54,13 +54,17 @@ export async function getEvent(
   return data
 }
 
+// Los clips del modelo usan un códec que Chrome no reproduce: se pide a FastAPI
+// la entrega en H.264. `media_url` se usa tal cual llega; React nunca construye
+// URLs de Cloudinary.
 export async function getEvidenceAccess(
   eventId: string,
   evidenceId: string,
   signal?: AbortSignal,
 ): Promise<EvidenceAccess> {
+  const params = new URLSearchParams({ codec: 'h264' })
   return apiRequest<EvidenceAccess>(
-    `/api/v1/events/${encodeURIComponent(eventId)}/evidence/${encodeURIComponent(evidenceId)}/access`,
+    `/api/v1/events/${encodeURIComponent(eventId)}/evidence/${encodeURIComponent(evidenceId)}/access?${params.toString()}`,
     { signal },
   )
 }

@@ -94,6 +94,12 @@ export type EvidenceAccess = {
   expires_at: string | null
   media_type: string
   duration_ms: number | null
+  /**
+   * Qué URL es `media_url`: la transformada a H.264 o la guardada. "h264" no
+   * garantiza que Cloudinary ya la tenga lista. Opcional: un backend sin
+   * `codec` no lo envía. El reproductor no depende de este campo.
+   */
+  delivery?: 'original' | 'h264'
 }
 
 /** Incidencia y versión que el operador tenía a la vista al pedir la decisión. */
