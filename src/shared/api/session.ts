@@ -1,4 +1,4 @@
-import { apiRequest } from './httpClient'
+import { apiRequest, clearSessionToken } from './httpClient'
 import {
   isAccount,
   isPreferences,
@@ -41,8 +41,17 @@ export async function updatePreferences(
   return data.preferences
 }
 
+/**
+ * AUTH-LOGOUT revoca la sesión en el servidor. El token local se olvida
+ * siempre, aunque la revocación falle (red, 401): en ese caso la sesión
+ * del servidor vence sola al terminar su TTL.
+ */
 export async function logout(): Promise<void> {
-  await apiRequest<void>('/api/v1/access/sessions/current', {
-    method: 'DELETE',
-  })
+  try {
+    await apiRequest<void>('/api/v1/access/sessions/current', {
+      method: 'DELETE',
+    })
+  } finally {
+    clearSessionToken()
+  }
 }

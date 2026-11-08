@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError, NetworkError } from '@/shared/api/httpClient'
+import { logout } from '@/shared/api/session'
+import { isAuthority } from '@/shared/api/types'
 import { ContextualDialog } from './components/ContextualDialog'
 import { LoginScreen, type LoginCredentials } from './LoginScreen'
 import { login } from './api'
@@ -15,7 +17,15 @@ export function LoginRoute() {
     setSubmitting(true)
     setSubmitError(undefined)
     try {
-      await login(credentials.email, credentials.password)
+      const { account } = await login(credentials.email, credentials.password)
+      if (!isAuthority(account)) {
+        // Credenciales válidas de otro rol: se revoca la sesión recién
+        // abierta (logout() olvida el token local aunque falle) y no se
+        // entra al centro operativo.
+        await logout().catch(() => undefined)
+        setSubmitError('Esta web es solo para cuentas de autoridad.')
+        return
+      }
       void navigate('/centro', { replace: true })
     } catch (error) {
       if (error instanceof ApiError) {

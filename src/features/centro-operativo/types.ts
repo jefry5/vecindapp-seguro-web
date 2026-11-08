@@ -96,6 +96,9 @@ export type EvidenceAccess = {
   duration_ms: number | null
 }
 
+/** Incidencia y versión que el operador tenía a la vista al pedir la decisión. */
+export type DecisionTarget = { eventId: string; version: number }
+
 export type DecisionResult = {
   event_id: string
   review_status: ReviewStatus
@@ -121,12 +124,30 @@ export function isEventPage(value: unknown): value is EventPage {
   return Array.isArray(v.items) && 'next_cursor' in v
 }
 
+export function isDecisionResult(value: unknown): value is DecisionResult {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  return (
+    typeof v.event_id === 'string' &&
+    typeof v.review_status === 'string' &&
+    typeof v.version === 'number' &&
+    typeof v.decision === 'object' &&
+    v.decision !== null
+  )
+}
+
 export function isEventDetailResponse(
   value: unknown,
 ): value is EventDetailResponse {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
+  if (typeof v.event !== 'object' || v.event === null) return false
+  const event = v.event as Record<string, unknown>
+  // `id` identifica la incidencia en pantalla y `version` es la que se envía
+  // al decidir: sin ellas el detalle no es utilizable.
   return (
-    typeof v.event === 'object' && v.event !== null && Array.isArray(v.activity)
+    typeof event.id === 'string' &&
+    typeof event.version === 'number' &&
+    Array.isArray(v.activity)
   )
 }

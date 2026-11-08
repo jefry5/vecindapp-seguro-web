@@ -50,6 +50,14 @@ export function isAccount(value: unknown): value is Account {
   )
 }
 
+/**
+ * La web operativa es para autoridades (docs/producto.md). Es solo una
+ * guarda de navegación: los permisos reales los valida el backend.
+ */
+export function isAuthority(account: Account): boolean {
+  return account.role === 'autoridad'
+}
+
 export function isPreferences(value: unknown): value is Preferences {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>

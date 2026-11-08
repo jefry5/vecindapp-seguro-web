@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import { useOperatorSession } from '@/shared/context/OperatorSessionContext'
 import { ApiError, describeApiError } from '@/shared/api/httpClient'
 import { Dialog } from '@/shared/components/Dialog'
@@ -8,8 +14,17 @@ import { ContextPanel } from './components/ContextPanel'
 import { EvidencePanel } from './components/EvidencePanel'
 import { QueuePanel } from './components/QueuePanel'
 import { decide, getEvent, getEvidenceAccess, listEvents } from './api'
+import {
+  forgetIntents,
+  intentFor,
+  isDecisionOfIntent,
+  type DecisionIntent,
+  type DecisionIntents,
+} from './decisionIntents'
+import type { DiscardReason } from './eventCatalog'
 import type {
   ActivityEntry,
+  DecisionTarget,
   EventDetail,
   EventSummary,
   EvidenceAccess,
@@ -23,6 +38,15 @@ type HistoryStatus = 'all' | 'confirmed' | 'dismissed'
 // localmente hasta juntar un lote razonable o agotar el cursor.
 const HISTORY_PAGE_TARGET = 20
 const HISTORY_MAX_PAGES = 5
+
+const STATE_CHANGED_MESSAGE =
+  'No se pudo completar la operación porque el estado de la incidencia cambió. Se actualizó la información; revísala antes de continuar.'
+
+// Sin respuesta, un 5xx o una respuesta inutilizable no prueban que la decisión
+// no se haya guardado; un 4xx sí es una respuesta definitiva del backend.
+function isUncertainFailure(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status >= 500
+}
 
 type CentroOperativoScreenProps = {
   /** /historial entra directo al filtro de historial (639:2928 en Figma). */
@@ -40,7 +64,8 @@ export function CentroOperativoScreen({
 }: CentroOperativoScreenProps) {
   const { eventId } = useParams<{ eventId?: string }>()
   const navigate = useNavigate()
-  const { online, onSessionExpired } = useOperatorSession()
+  const { account, online, onSessionExpired } = useOperatorSession()
+  const accountId = account?.id
 
   const [events, setEvents] = useState<EventSummary[]>([])
   const [queueLoading, setQueueLoading] = useState(true)
@@ -52,7 +77,7 @@ export function CentroOperativoScreen({
 
   const [detail, setDetail] = useState<EventDetail | null>(null)
   const [activity, setActivity] = useState<ActivityEntry[]>([])
-  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(Boolean(eventId))
   const [detailError, setDetailError] = useState<string>()
   const [detailRefreshToken, setDetailRefreshToken] = useState(0)
 
@@ -62,6 +87,105 @@ export function CentroOperativoScreen({
 
   const [deciding, setDeciding] = useState(false)
   const [decideError, setDecideError] = useState<string>()
+  // Resultado de una decisión cuya incidencia ya no está en pantalla: se
+  // informa fuera de los paneles y nombrando el caso, nunca como de otro.
+  const [decisionNotice, setDecisionNotice] = useState<{
+    message: string
+    failed: boolean
+  }>()
+  // Decisiones cuyo resultado se desconoce: como mucho una por incidencia, que
+  // no admite otra decisión hasta comprobar su estado.
+  const [uncertainIntents, setUncertainIntents] = useState<DecisionIntent[]>([])
+
+  // Incidencia cambiada: se invalida todo lo suyo durante el render (patrón
+  // de React para ajustar estado al cambiar una prop), así ningún fotograma
+  // ni efecto llega a ver el detalle o la evidencia de la anterior.
+  const [stateEventId, setStateEventId] = useState(eventId)
+  if (stateEventId !== eventId) {
+    setStateEventId(eventId)
+    setDetail(null)
+    setActivity([])
+    setDetailLoading(Boolean(eventId))
+    setDetailError(undefined)
+    setEvidence(null)
+    setEvidenceError(undefined)
+    setDecideError(undefined)
+    setDecisionNotice(undefined)
+  }
+
+  // El detalle y la evidencia solo cuentan si son de la incidencia de la URL.
+  const selectedDetail = detail?.id === eventId ? detail : null
+  const evidenceIdToLoad =
+    selectedDetail?.evidence?.status === 'available'
+      ? selectedDetail.evidence.id
+      : null
+  const selectedEvidence =
+    evidence?.evidence_id === evidenceIdToLoad ? evidence : null
+
+  // Para que una respuesta asíncrona compare con la selección vigente, no
+  // con la del render en que empezó.
+  const selectedEventIdRef = useRef(eventId)
+  useLayoutEffect(() => {
+    selectedEventIdRef.current = eventId
+  }, [eventId])
+
+  // Decisión en curso (una a la vez). El ref bloquea varios envíos en el
+  // mismo instante, antes de que `deciding` deshabilite los botones.
+  // `reloaded`: se volvió a pedir el detalle de esa incidencia mientras tanto,
+  // así que esa lectura puede ser anterior a la decisión.
+  const decisionInFlightRef = useRef<{
+    eventId: string
+    reloaded: boolean
+  } | null>(null)
+
+  const intentsRef = useRef<DecisionIntents>(new Map())
+  const uncertainIntentsRef = useRef(uncertainIntents)
+  useLayoutEffect(() => {
+    uncertainIntentsRef.current = uncertainIntents
+  }, [uncertainIntents])
+
+  const clearUncertainIntent = useCallback((targetEventId: string) => {
+    setUncertainIntents((current) =>
+      current.filter((intent) => intent.eventId !== targetEventId),
+    )
+  }, [])
+
+  // El mensaje solo reconoce la decisión como propia con la auditoría de FastAPI.
+  const noticeForDecidedEvent = useCallback(
+    (event: EventDetail, intent: DecisionIntent) => {
+      setDecisionNotice({
+        message: isDecisionOfIntent(event, intent, accountId)
+          ? `La decisión sobre ${event.id} quedó registrada con tu cuenta.`
+          : `La incidencia ${event.id} ya tiene una decisión registrada. Revisa su estado actualizado.`,
+        failed: false,
+      })
+    },
+    [accountId],
+  )
+
+  // Si el servidor ya no muestra la incidencia tal como la vio la intención,
+  // esta queda resuelta y nunca se reenvía: el backend solo la aplicaría sobre
+  // esa versión pendiente, así que ya no puede registrarse más tarde. Un
+  // `pending` con la misma versión, en cambio, no prueba nada.
+  const settleUncertainIntent = useCallback(
+    (event: EventDetail, intent: DecisionIntent) => {
+      if (
+        event.review_status === 'pending' &&
+        event.version === intent.expectedVersion
+      ) {
+        return false
+      }
+      forgetIntents(intentsRef.current, event.id)
+      clearUncertainIntent(event.id)
+      if (event.review_status === 'pending') {
+        setDecideError(STATE_CHANGED_MESSAGE)
+      } else {
+        noticeForDecidedEvent(event, intent)
+      }
+      return true
+    },
+    [clearUncertainIntent, noticeForDecidedEvent],
+  )
 
   // EVT-LIST. El reset de loading/error se difiere a un microtask: llamar
   // setState de forma síncrona en el cuerpo del efecto dispara un render en
@@ -132,17 +256,10 @@ export function CentroOperativoScreen({
   // (p. ej. cuando la evidencia está "processing"/"unavailable" y se quiere
   // volver a comprobar el estado del evento).
   useEffect(() => {
+    if (!eventId) return
     let cancelled = false
-    if (!eventId) {
-      void Promise.resolve().then(() => {
-        if (cancelled) return
-        setDetail(null)
-        setActivity([])
-      })
-      return () => {
-        cancelled = true
-      }
-    }
+    const inFlight = decisionInFlightRef.current
+    if (inFlight?.eventId === eventId) inFlight.reloaded = true
     const controller = new AbortController()
     void Promise.resolve().then(() => {
       if (cancelled) return
@@ -153,8 +270,16 @@ export function CentroOperativoScreen({
     getEvent(eventId, controller.signal)
       .then(({ event, activity }) => {
         if (cancelled) return
+        if (event.id !== eventId) {
+          setDetailError('La respuesta no corresponde a esta incidencia.')
+          return
+        }
         setDetail(event)
         setActivity(activity)
+        const uncertain = uncertainIntentsRef.current.find(
+          (intent) => intent.eventId === event.id,
+        )
+        if (uncertain) settleUncertainIntent(event, uncertain)
       })
       .catch((error: unknown) => {
         if (
@@ -175,18 +300,14 @@ export function CentroOperativoScreen({
       cancelled = true
       controller.abort()
     }
-  }, [eventId, onSessionExpired, detailRefreshToken])
+  }, [eventId, onSessionExpired, detailRefreshToken, settleUncertainIntent])
 
   // EVT-EVIDENCE. Solo se llama cuando el evento reporta evidencia
   // "available"; "processing"/"unavailable" se reintentan recargando el
   // evento (detailRefreshToken), no este efecto.
   useEffect(() => {
     let cancelled = false
-    if (
-      !eventId ||
-      !detail?.evidence ||
-      detail.evidence.status !== 'available'
-    ) {
+    if (!eventId || !evidenceIdToLoad) {
       void Promise.resolve().then(() => {
         if (!cancelled) setEvidence(null)
       })
@@ -198,7 +319,7 @@ export function CentroOperativoScreen({
     void Promise.resolve().then(() => {
       if (!cancelled) setEvidenceError(undefined)
     })
-    getEvidenceAccess(eventId, detail.evidence.id, controller.signal)
+    getEvidenceAccess(eventId, evidenceIdToLoad, controller.signal)
       .then((access) => {
         if (!cancelled) setEvidence(access)
       })
@@ -218,70 +339,95 @@ export function CentroOperativoScreen({
       cancelled = true
       controller.abort()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    eventId,
-    detail?.evidence?.id,
-    detail?.evidence?.status,
-    evidenceRequestToken,
-    onSessionExpired,
-  ])
+  }, [eventId, evidenceIdToLoad, evidenceRequestToken, onSessionExpired])
 
-  async function handleDecide(
-    outcome: 'confirmed' | 'dismissed',
-    extra?: { reason?: string; observation?: string },
+  // Envía una intención y clasifica su resultado. Quien llama tiene tomado el
+  // bloqueo de decisión en curso.
+  async function submitIntent(
+    intent: DecisionIntent,
+    inFlight: { eventId: string; reloaded: boolean },
+    isRetry: boolean,
   ) {
-    if (!eventId || !detail) return
-    setDeciding(true)
-    setDecideError(undefined)
+    const decidedEventId = intent.eventId
+    const isStillSelected = () => selectedEventIdRef.current === decidedEventId
     try {
-      const result = await decide(eventId, {
-        outcome,
-        expectedVersion: detail.version,
-        reason: extra?.reason,
-        observation: extra?.observation,
-      })
-      setDetail({
-        ...detail,
-        review_status: result.review_status,
-        version: result.version,
-        decision: result.decision,
-      })
-      // El filtro "Pendientes" ya no debe mostrar este caso una vez decidido
-      // (EVT-LIST lo había traído filtrado por review_status=pending).
+      const result = await decide(intent)
+      forgetIntents(intentsRef.current, decidedEventId)
+      clearUncertainIntent(decidedEventId)
       setEvents((current) =>
-        filter === 'pending'
-          ? current.filter((e) => e.id !== eventId)
-          : current.map((e) =>
-              e.id === eventId
-                ? {
-                    ...e,
-                    review_status: result.review_status,
-                    version: result.version,
-                  }
-                : e,
-            ),
+        current.map((e) =>
+          e.id === decidedEventId
+            ? {
+                ...e,
+                review_status: result.review_status,
+                version: result.version,
+              }
+            : e,
+        ),
       )
+      if (!isStillSelected()) {
+        setDecisionNotice({
+          message: `La decisión sobre ${decidedEventId} quedó registrada.`,
+          failed: false,
+        })
+      } else if (inFlight.reloaded || isRetry) {
+        // Un reintento puede devolver la respuesta guardada del primer envío:
+        // el estado vigente solo lo da una lectura nueva.
+        setDetailRefreshToken((t) => t + 1)
+      } else {
+        setDetail((current) =>
+          current?.id === decidedEventId
+            ? {
+                ...current,
+                review_status: result.review_status,
+                version: result.version,
+                decision: result.decision,
+              }
+            : current,
+        )
+      }
     } catch (error) {
+      if (isUncertainFailure(error)) {
+        setUncertainIntents((current) => [
+          ...current.filter((i) => i.eventId !== decidedEventId),
+          intent,
+        ])
+        return
+      }
+      forgetIntents(intentsRef.current, decidedEventId)
+      clearUncertainIntent(decidedEventId)
       if (error instanceof ApiError && error.status === 401) {
         onSessionExpired()
         return
       }
-      if (
-        error instanceof ApiError &&
-        (error.code === 'VERSION_CONFLICT' ||
-          error.code === 'EVENT_ALREADY_DECIDED')
-      ) {
+      if (!isStillSelected() || inFlight.reloaded) {
+        setDecisionNotice({
+          message: `No se pudo confirmar la decisión sobre ${decidedEventId}: ${describeApiError(error)} Ábrela para revisar su estado.`,
+          failed: true,
+        })
+        if (isStillSelected()) setDetailRefreshToken((t) => t + 1)
+      } else if (error instanceof ApiError && error.status === 409) {
+        // Un 409 no dice quién cambió la incidencia, y dos envíos simultáneos
+        // de la misma clave también acaban en EVENT_ALREADY_DECIDED: lo decide
+        // el estado vigente.
         try {
-          const fresh = await getEvent(eventId)
+          const fresh = await getEvent(decidedEventId)
+          if (!isStillSelected()) return
           setDetail(fresh.event)
           setActivity(fresh.activity)
-          setDecideError(
-            'El caso fue actualizado por otra autoridad. Se actualizó con el estado vigente.',
-          )
+          if (fresh.event.review_status !== 'pending') {
+            noticeForDecidedEvent(fresh.event, intent)
+          } else if (error.code === 'IDEMPOTENCY_CONFLICT') {
+            setDecideError(
+              'No se pudo completar la operación por un conflicto con otra solicitud. Se actualizó la información; revísala antes de continuar.',
+            )
+          } else {
+            setDecideError(STATE_CHANGED_MESSAGE)
+          }
         } catch {
+          if (!isStillSelected()) return
           setDecideError(
-            'El caso fue actualizado por otra autoridad, pero no se pudo recargar su estado vigente. Actualiza la página.',
+            'No se pudo completar la operación porque el estado de la incidencia cambió, y no se pudo recargar. Actualiza la página antes de continuar.',
           )
         }
       } else if (
@@ -292,11 +438,102 @@ export function CentroOperativoScreen({
       } else {
         setDecideError(describeApiError(error))
       }
+    }
+  }
+
+  async function handleDecide(
+    outcome: 'confirmed' | 'dismissed',
+    target: DecisionTarget,
+    extra?: { reason?: DiscardReason; observation?: string },
+  ) {
+    if (!eventId || !selectedDetail || decisionInFlightRef.current) return
+    // Última comprobación antes de enviar: lo que vio el operador debe seguir
+    // siendo la incidencia seleccionada, pendiente y en esa misma versión.
+    if (
+      target.eventId !== selectedEventIdRef.current ||
+      target.eventId !== selectedDetail.id ||
+      target.version !== selectedDetail.version ||
+      selectedDetail.review_status !== 'pending' ||
+      uncertainIntents.some((intent) => intent.eventId === target.eventId)
+    ) {
+      setDecideError('La incidencia cambió. Revísala antes de decidir.')
+      return
+    }
+    const intent = intentFor(intentsRef.current, {
+      eventId: target.eventId,
+      expectedVersion: target.version,
+      outcome,
+      reason: extra?.reason ?? null,
+      observation: extra?.observation ?? null,
+    })
+    // La operación pertenece a esta incidencia aunque la selección cambie. El
+    // POST no se aborta: una vez enviado, abortarlo no revierte la decisión.
+    const inFlight = { eventId: intent.eventId, reloaded: false }
+    decisionInFlightRef.current = inFlight
+    setDeciding(true)
+    setDecideError(undefined)
+    setDecisionNotice(undefined)
+    try {
+      await submitIntent(intent, inFlight, false)
     } finally {
+      decisionInFlightRef.current = null
       setDeciding(false)
     }
   }
 
+  // Resuelve una decisión de resultado desconocido, siempre a petición del
+  // operador. Primero consulta el estado. Si sigue pendiente y en la misma
+  // versión, "retry" reenvía la misma intención (misma clave y mismo cuerpo) y
+  // "check" no hace nada más: el POST perdido aún podría llegar al backend, así
+  // que no hay forma segura de liberar la incidencia para otra decisión.
+  async function handleResolveUncertain(mode: 'retry' | 'check') {
+    const intent = uncertainIntents.find((i) => i.eventId === eventId)
+    if (!intent || decisionInFlightRef.current) return
+    const inFlight = { eventId: intent.eventId, reloaded: false }
+    decisionInFlightRef.current = inFlight
+    const isStillSelected = () => selectedEventIdRef.current === intent.eventId
+    setDeciding(true)
+    setDecideError(undefined)
+    setDecisionNotice(undefined)
+    try {
+      let fresh
+      try {
+        fresh = await getEvent(intent.eventId)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          onSessionExpired()
+        } else if (isStillSelected()) {
+          setDecideError(
+            `No se pudo comprobar el estado de la incidencia: ${describeApiError(error)} No se reenvió la decisión.`,
+          )
+        }
+        return
+      }
+      // Cambió la selección durante la consulta: se conserva la intención y no
+      // se envía nada sin que el operador lo vea.
+      if (!isStillSelected()) return
+      setDetail(fresh.event)
+      setActivity(fresh.activity)
+      if (settleUncertainIntent(fresh.event, intent)) return
+      if (mode === 'check') {
+        setDecideError(
+          'La incidencia sigue pendiente en el servidor, pero eso no confirma que la decisión anterior no vaya a registrarse. Puedes reintentar la misma operación.',
+        )
+        return
+      }
+      await submitIntent(intent, inFlight, true)
+    } finally {
+      decisionInFlightRef.current = null
+      setDeciding(false)
+    }
+  }
+
+  // Una decisión puede terminar con otra pestaña activa: el filtro se aplica
+  // al mostrar, para no depender del que había cuando se envió.
+  const visibleEvents =
+    filter === 'pending'
+      ? events.filter((e) => e.review_status === 'pending')
+      : events
   const showQueueOnMobile = !eventId
   const heading = filter === 'history' ? 'Historial' : 'Centro de vigilancia'
   const basePath = filter === 'history' ? '/historial' : '/centro'
@@ -329,10 +566,36 @@ export function CentroOperativoScreen({
           </button>
         ) : null}
       </div>
+      {decisionNotice ? (
+        <p
+          role={decisionNotice.failed ? 'alert' : 'status'}
+          className={`text-[13px] ${decisionNotice.failed ? 'text-danger-600' : 'text-neutral-700'}`}
+        >
+          {decisionNotice.message}
+        </p>
+      ) : null}
+      {uncertainIntents
+        .filter((intent) => intent.eventId !== eventId)
+        .map((intent) => (
+          <p
+            key={intent.eventId}
+            role="alert"
+            className="text-[13px] text-danger-600"
+          >
+            No se pudo determinar si la decisión sobre {intent.eventId} quedó
+            registrada.{' '}
+            <Link
+              to={`${basePath}/incidencias/${encodeURIComponent(intent.eventId)}`}
+              className="font-semibold underline"
+            >
+              Ábrela para comprobarlo
+            </Link>
+          </p>
+        ))}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <QueuePanel
           className={showQueueOnMobile ? 'flex' : 'hidden lg:flex'}
-          events={events}
+          events={visibleEvents}
           selectedEventId={eventId}
           filter={filter}
           onFilterChange={handleFilterChange}
@@ -342,7 +605,7 @@ export function CentroOperativoScreen({
           basePath={basePath}
         />
         {eventId ? (
-          detailLoading ? (
+          detailLoading || (!detailError && !selectedDetail) ? (
             <p role="status" className="flex-1 text-sm text-neutral-500">
               Cargando incidencia…
             </p>
@@ -350,22 +613,29 @@ export function CentroOperativoScreen({
             <p role="alert" className="flex-1 text-sm text-danger-600">
               {detailError}
             </p>
-          ) : detail ? (
+          ) : selectedDetail ? (
             <>
               <EvidencePanel
-                event={detail}
-                evidence={evidence}
+                key={selectedDetail.id}
+                event={selectedDetail}
+                evidence={selectedEvidence}
                 evidenceError={evidenceError}
                 onRetryEvidence={() => setEvidenceRequestToken((t) => t + 1)}
                 onRetryEvent={() => setDetailRefreshToken((t) => t + 1)}
                 onDecide={handleDecide}
                 deciding={deciding}
                 decideError={decideError}
+                uncertainIntent={uncertainIntents.find(
+                  (intent) => intent.eventId === selectedDetail.id,
+                )}
+                onRetryUncertain={() => void handleResolveUncertain('retry')}
+                onCheckUncertain={() => void handleResolveUncertain('check')}
                 online={online}
                 backHref={basePath}
               />
               <ContextPanel
-                event={detail}
+                key={`${selectedDetail.id}-context`}
+                event={selectedDetail}
                 activity={activity}
                 className="hidden lg:flex"
               />

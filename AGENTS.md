@@ -85,6 +85,10 @@ No hay pruebas automatizadas todavía; no afirmes haberlas ejecutado.
   **Nunca** pongas secretos en ella ni en el código.
 - Declara cada variable nueva en `.env.example` y en `src/vite-env.d.ts`.
 - `.env` y `.env.*` están ignorados; solo se versiona `.env.example`.
+- El token de sesión vive solo en memoria de `src/shared/api/httpClient.ts`.
+  No lo guardes en `localStorage`, `sessionStorage` ni cookies JS, no lo
+  registres ni lo pongas en URLs. Detalle en
+  [docs/decisiones-tecnicas.md](docs/decisiones-tecnicas.md).
 
 ## Reglas del producto (resumen)
 

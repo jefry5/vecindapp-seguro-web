@@ -127,10 +127,17 @@ Convención de commits (en inglés): `tipo(ME-ID): descripción`, por ejemplo
 **Implementado en ME-66** (ver [docs/entregas/ME-66.md](docs/entregas/ME-66.md))
 
 - Acceso: login, registro con invitación/verificación, recuperación.
+  _Actualizado:_ el registro funciona con invitación obligatoria contra
+  `POST /api/v1/accounts/authority` y entra directamente; la verificación
+  por correo queda pendiente del backend. Ver
+  [docs/decisiones-tecnicas.md](docs/decisiones-tecnicas.md#registro-de-operadores-piloto).
 - Centro operativo: bandeja de incidencias, evidencia, decisión
   confirmar/descartar.
 - Cliente HTTP (`src/shared/api`) integrado contra contratos-api.md rev. 1.3;
   **no verificado contra un backend real** (no hay uno desplegado todavía).
+- Sesión: `Authorization: Bearer` con el token solo en memoria; recargar
+  la página pide iniciar sesión de nuevo. Solo cuentas `autoridad`. Ver
+  [docs/decisiones-tecnicas.md](docs/decisiones-tecnicas.md#sesión-con-el-backend-piloto).
 - Tokens de marca (color, tipografía) extraídos de Figma.
 
 **Pendiente**

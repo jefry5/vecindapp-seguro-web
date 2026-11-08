@@ -3,10 +3,28 @@
 // integración real del repositorio (antes no existía cliente HTTP, ver
 // skill integrar-contrato-api).
 //
-// Formato de sesión (cookie vs. credencial opaca) sigue pendiente de
-// ratificar entre ME-17/ME-68 (contratos-api.md, AUTH-LOGIN). Se asume
-// cookie HttpOnly/Secure gestionada por el navegador (`credentials:
-// "include"`); no se guarda ningún token en localStorage/sessionStorage.
+// Sesión: el backend devuelve un token opaco en AUTH-LOGIN (`session`) y
+// lo exige como `Authorization: Bearer` (no emite cookies). Para el piloto
+// el token vive SOLO en memoria de este módulo: ni localStorage, ni
+// sessionStorage, ni cookies JS. Recargar la página obliga a iniciar
+// sesión de nuevo (ver docs/decisiones-tecnicas.md). El token nunca se
+// expone fuera de este archivo: no se registra, no va en URLs ni errores.
+
+let sessionToken: string | null = null
+
+/** Guarda el token devuelto por AUTH-LOGIN. Solo lo llama acceso/api.ts. */
+export function setSessionToken(token: string): void {
+  sessionToken = token
+}
+
+/** Olvida el token local (logout, 401, rol no permitido). Idempotente. */
+export function clearSessionToken(): void {
+  sessionToken = null
+}
+
+export function hasSessionToken(): boolean {
+  return sessionToken !== null
+}
 
 export type ApiErrorDetail = {
   field?: string
@@ -68,14 +86,25 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
+  // `path` se concatena a VITE_API_BASE_URL: una ruta que no empiece por
+  // una sola "/" (p. ej. "@otro.dominio/…" o "//otro.dominio") podría
+  // apuntar a otro host y llevarse el token.
+  if (!path.startsWith('/') || path.startsWith('//')) {
+    throw new Error('Ruta de API no válida.')
+  }
+  // Se captura el token enviado para no borrar uno más reciente si esta
+  // respuesta 401 llega tarde (p. ej. tras un nuevo login).
+  const requestToken = sessionToken
   let response: Response
   try {
     response = await fetch(`${baseUrl()}${path}`, {
       method: options.method ?? 'GET',
-      credentials: 'include',
+      // Sin cookies: la sesión viaja solo en la cabecera Authorization.
+      credentials: 'omit',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {}),
         ...(options.idempotencyKey
           ? { 'Idempotency-Key': options.idempotencyKey }
           : {}),
@@ -93,6 +122,18 @@ export async function apiRequest<T>(
 
   if (response.status === 204) {
     return undefined as T
+  }
+
+  // 401 con token = sesión vencida o revocada: se olvida aquí y cada
+  // pantalla redirige con `onSessionExpired`. Sin token (p. ej. AUTH-LOGIN
+  // con credenciales incorrectas) no hay nada que borrar. Un 403 no toca
+  // la sesión: es falta de permiso, no de autenticación.
+  if (
+    response.status === 401 &&
+    requestToken !== null &&
+    sessionToken === requestToken
+  ) {
+    clearSessionToken()
   }
 
   const data: unknown = await response.json().catch(() => null)

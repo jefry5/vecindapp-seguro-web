@@ -8,6 +8,7 @@ import {
   dniError,
   emailError,
   passwordMinLengthError,
+  phoneError,
   repeatPasswordError,
   requiredError,
 } from './validation'
@@ -17,39 +18,25 @@ export type RegistrationDetails = {
   fullName: string
   dni: string
   email: string
+  /** Obligatorio por el contrato de FastAPI (RegisterAuthorityIn); no está en Figma. */
+  phone: string
   password: string
 }
 
 type DetailsErrors = Partial<Record<keyof RegistrationDetails, string>>
 
 type RegisterScreenProps = {
-  /**
-   * Quien integre el endpoint real decide cuándo pasar a "verifying": solo
-   * tras una respuesta válida del servidor, nunca de forma optimista (ver
-   * skill integrar-contrato-api y docs/producto.md).
-   */
-  step?: 'form' | 'verifying'
   onSubmitDetails: (details: RegistrationDetails) => void
-  onVerifyCode?: (code: string) => void
-  onResendCode?: () => void
-  onEditDetails?: () => void
-  verificationEmail?: string
-  verificationError?: string
   submitting?: boolean
 }
 
 // Figma: 01 · ACCESO — 02 · Registro y verificación (537:577 desktop,
-// 537:16150 tablet, 537:16347 móvil) con el paso de verificación inline
-// (605:2455 / Registration · Inline verification) y sus errores
-// (626:7757, 626:7799, 626:8490, 626:8530).
+// 537:16150 tablet, 537:16347 móvil) y sus errores (626:7757, 626:7799,
+// 626:8490, 626:8530). El paso de verificación inline por correo (605:2455)
+// no se muestra: el backend todavía no envía ni verifica códigos, y la
+// interfaz no debe prometerlos (docs/decisiones-tecnicas.md).
 export function RegisterScreen({
-  step = 'form',
   onSubmitDetails,
-  onVerifyCode,
-  onResendCode,
-  onEditDetails,
-  verificationEmail,
-  verificationError,
   submitting = false,
 }: RegisterScreenProps) {
   const [details, setDetails] = useState<RegistrationDetails>({
@@ -57,12 +44,12 @@ export function RegisterScreen({
     fullName: '',
     dni: '',
     email: '',
+    phone: '',
     password: '',
   })
   const [repeatPassword, setRepeatPassword] = useState('')
   const [errors, setErrors] = useState<DetailsErrors>({})
   const [repeatError, setRepeatError] = useState<string>()
-  const [code, setCode] = useState('')
 
   function updateField<K extends keyof RegistrationDetails>(
     field: K,
@@ -84,6 +71,7 @@ export function RegisterScreen({
       ),
       dni: dniError(details.dni),
       email: emailError(details.email),
+      phone: phoneError(details.phone),
       password: passwordMinLengthError(details.password),
     }
     const nextRepeatError = repeatPasswordError(
@@ -96,67 +84,6 @@ export function RegisterScreen({
     if (!hasError) {
       onSubmitDetails(details)
     }
-  }
-
-  function handleVerifyCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    onVerifyCode?.(code)
-  }
-
-  if (step === 'verifying') {
-    return (
-      <AccessCard>
-        <div className="flex w-full flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-[24px] leading-[34px] font-semibold text-neutral-900 sm:text-[28px] sm:leading-[39px]">
-              Crear cuenta de operador
-            </h1>
-            <p className="text-sm text-neutral-500">
-              Ingresa el código enviado a tu correo.
-            </p>
-          </div>
-          <form
-            onSubmit={handleVerifyCode}
-            noValidate
-            className="flex w-full flex-col gap-3"
-          >
-            {verificationEmail ? (
-              <p className="text-sm text-neutral-900">{verificationEmail}</p>
-            ) : null}
-            <TextField
-              label="Código de 6 dígitos"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="123456"
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              error={verificationError}
-            />
-            <Button type="submit" disabled={submitting}>
-              Verificar y entrar
-            </Button>
-            <div className="flex w-full gap-2">
-              <Button
-                type="button"
-                variant="link"
-                className="flex-1"
-                onClick={() => onResendCode?.()}
-              >
-                Reenviar código
-              </Button>
-              <Button
-                type="button"
-                variant="link"
-                className="flex-1"
-                onClick={() => onEditDetails?.()}
-              >
-                Editar datos
-              </Button>
-            </div>
-          </form>
-        </div>
-      </AccessCard>
-    )
   }
 
   return (
@@ -178,7 +105,7 @@ export function RegisterScreen({
           <TextField
             label="Código de invitación"
             autoComplete="off"
-            placeholder="ME-CALLAO-2026"
+            placeholder="Formato: VCN-XXXXXXXXXXXX"
             value={details.invitationCode}
             onChange={(event) =>
               updateField('invitationCode', event.target.value)
@@ -210,6 +137,17 @@ export function RegisterScreen({
             value={details.email}
             onChange={(event) => updateField('email', event.target.value)}
             error={errors.email}
+          />
+          <TextField
+            label="Teléfono"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="987654321"
+            maxLength={32}
+            value={details.phone}
+            onChange={(event) => updateField('phone', event.target.value)}
+            error={errors.phone}
           />
           <PasswordField
             label="Contraseña"

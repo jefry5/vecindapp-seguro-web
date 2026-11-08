@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Outlet, useNavigate } from 'react-router'
+import { Navigate, Outlet, useNavigate } from 'react-router'
 import { getCurrentAccount, logout } from '@/shared/api/session'
-import { ApiError, NetworkError } from '@/shared/api/httpClient'
-import type { Account, Preferences } from '@/shared/api/types'
+import {
+  ApiError,
+  NetworkError,
+  clearSessionToken,
+  hasSessionToken,
+} from '@/shared/api/httpClient'
+import { isAuthority, type Account, type Preferences } from '@/shared/api/types'
 import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
 import { CuentaDialog } from '@/features/cuenta/CuentaDialog'
 import { PreferenciasDialog } from '@/features/cuenta/PreferenciasDialog'
@@ -16,10 +21,14 @@ type DialogKind = 'cuenta' | 'avisos' | 'preferencias' | null
 // módulo de features no puede importar de otro — docs/estructura.md).
 // Centraliza AUTH-ME, el 401→/iniciar-sesion (única fuente: todo consumidor
 // de la API lee `onSessionExpired` de aquí en vez de redefinirlo) y los
-// diálogos que el header abre.
+// diálogos que el header abre. Las rutas protegidas solo se montan cuando
+// AUTH-ME confirma la sesión y el rol autoridad.
 export function OperatorShell() {
   const navigate = useNavigate()
   const online = useOnlineStatus()
+  // El token vive solo en memoria (httpClient): sin él no hay sesión que
+  // confirmar y no se hace ninguna petición autenticada.
+  const hasToken = hasSessionToken()
 
   const [account, setAccount] = useState<Account | null>(null)
   const [preferences, setPreferences] = useState<Preferences | null>(null)
@@ -27,13 +36,22 @@ export function OperatorShell() {
   const [dialog, setDialog] = useState<DialogKind>(null)
 
   const handleSessionExpired = useCallback(() => {
+    clearSessionToken()
     void navigate('/iniciar-sesion', { replace: true })
   }, [navigate])
 
   useEffect(() => {
+    if (!hasToken) return
     const controller = new AbortController()
     getCurrentAccount(controller.signal)
       .then((result) => {
+        if (!isAuthority(result.account)) {
+          // Sesión válida de otro rol: se revoca y se vuelve al acceso.
+          void logout()
+            .catch(() => undefined)
+            .then(handleSessionExpired)
+          return
+        }
         setAccount(result.account)
         setPreferences(result.preferences)
       })
@@ -51,14 +69,13 @@ export function OperatorShell() {
         }
       })
     return () => controller.abort()
-  }, [handleSessionExpired])
+  }, [hasToken, handleSessionExpired])
 
   async function handleLogout() {
-    try {
-      await logout()
-    } finally {
-      void navigate('/iniciar-sesion', { replace: true })
-    }
+    // logout() olvida el token local aunque la revocación falle; en ambos
+    // casos se vuelve al acceso.
+    await logout().catch(() => undefined)
+    void navigate('/iniciar-sesion', { replace: true })
   }
 
   const sessionValue = useMemo(
@@ -72,6 +89,28 @@ export function OperatorShell() {
     [account, preferences, online, handleSessionExpired],
   )
 
+  if (!hasToken) {
+    return <Navigate to="/iniciar-sesion" replace />
+  }
+
+  // Hasta que AUTH-ME confirme sesión y rol no se monta ninguna pantalla
+  // protegida (ni la cabecera con datos de cuenta, ni sus peticiones).
+  if (!account || !preferences) {
+    return (
+      <main className="flex min-h-svh items-center justify-center bg-neutral-50 px-4">
+        {sessionError ? (
+          <p role="alert" className="text-[13px] text-danger-600">
+            {sessionError}
+          </p>
+        ) : (
+          <p role="status" className="text-sm text-neutral-500">
+            Verificando sesión…
+          </p>
+        )}
+      </main>
+    )
+  }
+
   return (
     <OperatorSessionContext.Provider value={sessionValue}>
       <div className="flex min-h-svh flex-col bg-neutral-50">
@@ -81,14 +120,6 @@ export function OperatorShell() {
           onOpenAccount={() => setDialog('cuenta')}
           onOpenAvisos={() => setDialog('avisos')}
         />
-        {sessionError ? (
-          <p
-            role="alert"
-            className="px-4 pt-2 text-[13px] text-danger-600 sm:px-6"
-          >
-            {sessionError}
-          </p>
-        ) : null}
         <Outlet />
       </div>
       {dialog === 'cuenta' && account ? (

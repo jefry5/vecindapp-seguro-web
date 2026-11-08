@@ -1,5 +1,7 @@
 import { apiRequest, createIdempotencyKey } from '@/shared/api/httpClient'
+import type { DecisionIntent } from './decisionIntents'
 import {
+  isDecisionResult,
   isEventDetailResponse,
   isEventPage,
   type DecisionResult,
@@ -63,30 +65,24 @@ export async function getEvidenceAccess(
   )
 }
 
-export type DecidePayload = {
-  outcome: 'confirmed' | 'dismissed'
-  expectedVersion: number
-  reason?: string
-  observation?: string
-}
-
-export async function decide(
-  eventId: string,
-  payload: DecidePayload,
-): Promise<DecisionResult> {
-  return apiRequest<DecisionResult>(
-    `/api/v1/events/${encodeURIComponent(eventId)}/decisions`,
+export async function decide(intent: DecisionIntent): Promise<DecisionResult> {
+  const data = await apiRequest<unknown>(
+    `/api/v1/events/${encodeURIComponent(intent.eventId)}/decisions`,
     {
       method: 'POST',
-      idempotencyKey: createIdempotencyKey(),
+      idempotencyKey: intent.idempotencyKey,
       body: {
-        outcome: payload.outcome,
-        expected_version: payload.expectedVersion,
-        reason: payload.reason ?? null,
-        observation: payload.observation ?? null,
+        outcome: intent.outcome,
+        expected_version: intent.expectedVersion,
+        reason: intent.reason,
+        observation: intent.observation,
       },
     },
   )
+  if (!isDecisionResult(data) || data.event_id !== intent.eventId) {
+    throw new Error('Respuesta de REV-DECIDE no coincide con el contrato.')
+  }
+  return data
 }
 
 export async function getDeliveryStatus(

@@ -18,6 +18,15 @@ export function passwordMinLengthError(value: string): string | undefined {
   return value.length < 8 ? 'Usa al menos 8 caracteres.' : undefined
 }
 
+/** Igual que `Phone` en FastAPI: obligatorio, 1-32 caracteres sin espacios extremos. */
+export function phoneError(value: string): string | undefined {
+  const phone = value.trim()
+  if (phone === '') return 'Ingresa tu teléfono.'
+  return phone.length > 32
+    ? 'El teléfono no puede tener más de 32 caracteres.'
+    : undefined
+}
+
 export function dniError(value: string): string | undefined {
   if (value.trim() === '') return 'Ingresa tu DNI.'
   return /^\d{8}$/.test(value) ? undefined : 'El DNI debe tener 8 dígitos.'
