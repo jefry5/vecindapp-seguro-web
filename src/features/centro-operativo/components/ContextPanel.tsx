@@ -1,3 +1,4 @@
+import { describeDiscardReason, formatDateTime } from '../eventCatalog'
 import type { ActivityEntry, EventDetail } from '../types'
 
 type ContextPanelProps = {
@@ -6,11 +7,30 @@ type ContextPanelProps = {
   className?: string
 }
 
-const ACTIVITY_LABEL: Record<string, string> = {
-  detection_received: 'Incidencia recibida',
-  decision_confirmed: 'Incidencia confirmada',
-  decision_dismissed: 'Incidencia descartada',
-  correction_applied: 'Decisión corregida',
+// Tipos de ActivityKind de FastAPI. `outcome` y `reason` solo llegan en
+// `decision_recorded`; sin ellos no se deduce qué se decidió.
+function describeActivity(entry: ActivityEntry): string {
+  switch (entry.kind) {
+    case 'detection_received':
+      return 'Incidencia recibida'
+    case 'decision_recorded':
+      if (entry.outcome === 'confirmed') return 'Incidencia confirmada'
+      if (entry.outcome === 'dismissed') {
+        return entry.reason
+          ? `Incidencia descartada · ${describeDiscardReason(entry.reason)}`
+          : 'Incidencia descartada'
+      }
+      return 'Decisión registrada'
+    case 'correction_recorded':
+      return 'Corrección registrada'
+    default:
+      return `Actividad (${entry.kind})`
+  }
+}
+
+// En una corrección, FastAPI guarda en `observation` el motivo de la corrección.
+function observationLabel(entry: ActivityEntry): string {
+  return entry.kind === 'correction_recorded' ? 'Motivo' : 'Observación'
 }
 
 // Figma: Location / Context (538:999 desktop, acción map/activity móvil).
@@ -55,13 +75,21 @@ export function ContextPanel({
       </h2>
       <ul className="flex flex-col gap-1 text-[13px] text-neutral-500">
         {activity.map((entry, index) => (
-          <li key={index}>
-            {new Date(entry.occurred_at).toLocaleTimeString('es-PE', {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}{' '}
-            · {ACTIVITY_LABEL[entry.kind] ?? entry.kind}
-            {entry.actor_name ? ` · ${entry.actor_name}` : ''}
+          <li key={index} className="flex flex-col gap-0.5">
+            <span>
+              {[
+                formatDateTime(entry.occurred_at),
+                describeActivity(entry),
+                entry.actor_name,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            {entry.observation ? (
+              <span className="break-words whitespace-pre-line text-neutral-700">
+                {observationLabel(entry)}: {entry.observation}
+              </span>
+            ) : null}
           </li>
         ))}
         {activity.length === 0 ? <li>Sin actividad registrada.</li> : null}

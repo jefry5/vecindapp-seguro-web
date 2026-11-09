@@ -81,6 +81,9 @@ export type ActivityEntry = {
   occurred_at: string
   actor_name: string | null
   observation: string | null
+  // Solo en `decision_recorded` (EVT-GET): qué se decidió y con qué motivo.
+  outcome?: 'confirmed' | 'dismissed' | null
+  reason?: string | null
 }
 
 export type EventDetailResponse = {

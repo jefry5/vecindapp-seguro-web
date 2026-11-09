@@ -10,7 +10,14 @@ import { describeEventType } from '@/shared/eventCatalog'
 import { Dialog } from '@/shared/components/Dialog'
 import { Button } from '@/shared/components/Button'
 import type { DecisionIntent } from '../decisionIntents'
-import { DISCARD_REASONS, type DiscardReason } from '../eventCatalog'
+import {
+  DISCARD_REASONS,
+  caseStatusInk,
+  describeCaseStatus,
+  describeDiscardReason,
+  formatDateTime,
+  type DiscardReason,
+} from '../eventCatalog'
 import type { DecisionTarget, EventDetail, EvidenceAccess } from '../types'
 
 type EvidencePanelProps = {
@@ -116,12 +123,18 @@ export function EvidencePanel({
       >
         ← Volver a incidencias
       </Link>
-      <div className="flex items-center gap-3 rounded-lg bg-danger-50 p-3">
+      <div
+        className={`flex items-center gap-3 rounded-lg p-3 ${
+          event.review_status === 'pending' && event.severity === 'high'
+            ? 'bg-danger-50'
+            : 'bg-neutral-50'
+        }`}
+      >
         <div className="flex flex-1 flex-col gap-0.5">
-          <p className="text-xs font-semibold text-danger-600">
-            {event.review_status === 'pending'
-              ? 'URGENTE · NUEVA'
-              : event.review_status.toUpperCase()}
+          <p
+            className={`text-xs font-semibold ${caseStatusInk(event.severity, event.review_status)}`}
+          >
+            {describeCaseStatus(event.severity, event.review_status)}
           </p>
           <p className="text-2xl font-semibold text-neutral-900">
             {describeEventType(event.type)}
@@ -222,14 +235,30 @@ export function EvidencePanel({
             </div>
           </>
         ) : (
-          <p role="status" className="text-sm text-neutral-700">
-            {event.review_status === 'confirmed'
-              ? 'Incidencia confirmada.'
-              : 'Incidencia descartada.'}
-            {event.decision
-              ? ` Decidido por ${event.decision.actor_name}.`
-              : ''}
-          </p>
+          <div role="status" className="flex flex-col gap-1">
+            <p className="text-sm text-neutral-700">
+              {event.review_status === 'confirmed'
+                ? 'Incidencia confirmada.'
+                : 'Incidencia descartada.'}
+              {event.decision
+                ? ` Decidido por ${event.decision.actor_name}${
+                    formatDateTime(event.decision.decided_at)
+                      ? ` el ${formatDateTime(event.decision.decided_at)}`
+                      : ''
+                  }.`
+                : ''}
+            </p>
+            {event.decision?.reason ? (
+              <p className="text-sm text-neutral-700">
+                Motivo: {describeDiscardReason(event.decision.reason)}
+              </p>
+            ) : null}
+            {event.decision?.observation ? (
+              <p className="text-sm break-words whitespace-pre-line text-neutral-700">
+                Observación: {event.decision.observation}
+              </p>
+            ) : null}
+          </div>
         )}
       </div>
 

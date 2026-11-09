@@ -13,7 +13,13 @@ import { Button } from '@/shared/components/Button'
 import { ContextPanel } from './components/ContextPanel'
 import { EvidencePanel } from './components/EvidencePanel'
 import { QueuePanel } from './components/QueuePanel'
-import { decide, getEvent, getEvidenceAccess, listEvents } from './api'
+import {
+  decide,
+  getEvent,
+  getEvidenceAccess,
+  listEvents,
+  type ListEventsFilter,
+} from './api'
 import {
   forgetIntents,
   intentFor,
@@ -28,16 +34,57 @@ import type {
   EventDetail,
   EventSummary,
   EvidenceAccess,
-  ReviewStatus,
 } from './types'
 
 type QueueFilter = 'all' | 'pending' | 'history'
 type HistoryStatus = 'all' | 'confirmed' | 'dismissed'
 
-// EVT-LIST no ofrece un filtro "no pendiente": para Historial se pagina
-// localmente hasta juntar un lote razonable o agotar el cursor.
-const HISTORY_PAGE_TARGET = 20
-const HISTORY_MAX_PAGES = 5
+// Consulta EVT-LIST de cada vista. `review_status` admite un solo valor y no hay
+// un filtro "no pendiente": el historial sin estado pide todo y oculta en React
+// las pendientes, así que solo ve lo decidido de las páginas ya consultadas.
+function listRequest(
+  filter: QueueFilter,
+  historyStatus: HistoryStatus,
+  query: string,
+): ListEventsFilter {
+  const reviewStatus =
+    filter === 'pending'
+      ? 'pending'
+      : filter === 'history' && historyStatus !== 'all'
+        ? historyStatus
+        : undefined
+  return { reviewStatus, q: query || undefined }
+}
+
+// Una incidencia modificada entre páginas puede volver a llegar: conserva su
+// posición y se queda con la versión más reciente.
+function mergeEventPage(
+  current: EventSummary[],
+  page: EventSummary[],
+): EventSummary[] {
+  const merged = new Map(current.map((event) => [event.id, event]))
+  for (const event of page) {
+    const known = merged.get(event.id)
+    if (!known || event.version >= known.version) merged.set(event.id, event)
+  }
+  return [...merged.values()]
+}
+
+// La actualización reemplaza las páginas cargadas por la primera, salvo que una
+// decisión de esta pantalla ya haya dejado una versión más reciente de la fila.
+function replaceWithFirstPage(
+  current: EventSummary[],
+  page: EventSummary[],
+): EventSummary[] {
+  const known = new Map(current.map((event) => [event.id, event]))
+  return mergeEventPage(
+    [],
+    page.map((event) => {
+      const previous = known.get(event.id)
+      return previous && previous.version > event.version ? previous : event
+    }),
+  )
+}
 
 const STATE_CHANGED_MESSAGE =
   'No se pudo completar la operación porque el estado de la incidencia cambió. Se actualizó la información; revísala antes de continuar.'
@@ -74,6 +121,27 @@ export function CentroOperativoScreen({
   const [query, setQuery] = useState('')
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('all')
   const [historyStatusDialogOpen, setHistoryStatusDialogOpen] = useState(false)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadMoreError, setLoadMoreError] = useState<string>()
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshResult, setRefreshResult] = useState<{ error?: string }>()
+
+  // Otra consulta: nada de la anterior (filas, cursor ni errores) sigue en
+  // pantalla mientras llega la nueva. Misma técnica que al cambiar de incidencia.
+  const listKey = `${filter}|${historyStatus}|${query}`
+  const [stateListKey, setStateListKey] = useState(listKey)
+  if (stateListKey !== listKey) {
+    setStateListKey(listKey)
+    setEvents([])
+    setNextCursor(null)
+    setLoadingMore(false)
+    setLoadMoreError(undefined)
+    setRefreshing(false)
+    setRefreshResult(undefined)
+    setQueueLoading(true)
+    setQueueError(undefined)
+  }
 
   const [detail, setDetail] = useState<EventDetail | null>(null)
   const [activity, setActivity] = useState<ActivityEntry[]>([])
@@ -187,49 +255,40 @@ export function CentroOperativoScreen({
     [clearUncertainIntent, noticeForDecidedEvent],
   )
 
+  const listGenerationRef = useRef(0)
+  const loadMoreControllerRef = useRef<AbortController | null>(null)
+  const refreshControllerRef = useRef<AbortController | null>(null)
+  // `onSessionExpired` cambia con cada navegación (useNavigate). Como
+  // dependencia del listado, abrir una fila descartaría las páginas cargadas.
+  const onSessionExpiredRef = useRef(onSessionExpired)
+  useLayoutEffect(() => {
+    onSessionExpiredRef.current = onSessionExpired
+  }, [onSessionExpired])
+
   // EVT-LIST. El reset de loading/error se difiere a un microtask: llamar
   // setState de forma síncrona en el cuerpo del efecto dispara un render en
   // cascada durante el commit (react-hooks/set-state-in-effect).
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
+    // Una página o actualización de la consulta anterior deja de contar aquí.
+    listGenerationRef.current += 1
+    loadMoreControllerRef.current?.abort()
+    loadMoreControllerRef.current = null
+    refreshControllerRef.current?.abort()
+    refreshControllerRef.current = null
     void Promise.resolve().then(() => {
       if (cancelled) return
       setQueueLoading(true)
       setQueueError(undefined)
     })
 
-    async function run() {
-      if (filter === 'history') {
-        const wanted: ReviewStatus[] =
-          historyStatus === 'all' ? ['confirmed', 'dismissed'] : [historyStatus]
-        const collected: EventSummary[] = []
-        let cursor: string | undefined
-        for (let page = 0; page < HISTORY_MAX_PAGES; page += 1) {
-          const result = await listEvents(
-            { q: query || undefined, cursor },
-            controller.signal,
-          )
-          collected.push(
-            ...result.items.filter((e) => wanted.includes(e.review_status)),
-          )
-          if (!result.next_cursor || collected.length >= HISTORY_PAGE_TARGET) {
-            break
-          }
-          cursor = result.next_cursor
-        }
-        if (!cancelled) setEvents(collected)
-        return
-      }
-      const reviewStatus = filter === 'pending' ? 'pending' : undefined
-      const result = await listEvents(
-        { reviewStatus, q: query || undefined },
-        controller.signal,
-      )
-      if (!cancelled) setEvents(result.items)
-    }
-
-    run()
+    listEvents(listRequest(filter, historyStatus, query), controller.signal)
+      .then((result) => {
+        if (cancelled) return
+        setEvents(mergeEventPage([], result.items))
+        setNextCursor(result.next_cursor)
+      })
       .catch((error: unknown) => {
         if (
           cancelled ||
@@ -237,7 +296,7 @@ export function CentroOperativoScreen({
         )
           return
         if (error instanceof ApiError && error.status === 401) {
-          onSessionExpired()
+          onSessionExpiredRef.current()
           return
         }
         setQueueError(describeApiError(error))
@@ -249,8 +308,57 @@ export function CentroOperativoScreen({
     return () => {
       cancelled = true
       controller.abort()
+      loadMoreControllerRef.current?.abort()
+      loadMoreControllerRef.current = null
+      refreshControllerRef.current?.abort()
+      refreshControllerRef.current = null
     }
-  }, [filter, query, historyStatus, onSessionExpired])
+  }, [filter, query, historyStatus])
+
+  // Pide la página siguiente a petición del operador. El ref bloquea varios
+  // clics en el mismo instante; con error no cambia el cursor, así que
+  // reintentar repite la misma página sin perder lo ya cargado.
+  async function handleLoadMore() {
+    if (
+      !nextCursor ||
+      loadMoreControllerRef.current ||
+      refreshControllerRef.current
+    ) {
+      return
+    }
+    const generation = listGenerationRef.current
+    const controller = new AbortController()
+    loadMoreControllerRef.current = controller
+    setLoadingMore(true)
+    setLoadMoreError(undefined)
+    setRefreshResult(undefined)
+    try {
+      const result = await listEvents(
+        { ...listRequest(filter, historyStatus, query), cursor: nextCursor },
+        controller.signal,
+      )
+      if (generation !== listGenerationRef.current) return
+      setEvents((current) => mergeEventPage(current, result.items))
+      setNextCursor(result.next_cursor)
+    } catch (error) {
+      if (
+        generation !== listGenerationRef.current ||
+        (error instanceof DOMException && error.name === 'AbortError')
+      ) {
+        return
+      }
+      if (error instanceof ApiError && error.status === 401) {
+        onSessionExpired()
+        return
+      }
+      setLoadMoreError(describeApiError(error))
+    } finally {
+      if (loadMoreControllerRef.current === controller) {
+        loadMoreControllerRef.current = null
+        setLoadingMore(false)
+      }
+    }
+  }
 
   // EVT-GET. `detailRefreshToken` permite reintentar sin cambiar de caso
   // (p. ej. cuando la evidencia está "processing"/"unavailable" y se quiere
@@ -481,6 +589,55 @@ export function CentroOperativoScreen({
     }
   }
 
+  // Vuelve a pedir la primera página a petición del operador. Solo toca la lista:
+  // el detalle, la evidencia y las intenciones de decisión no dependen de ella, y
+  // un `pending` en el listado no resuelve una decisión incierta. Si falla, la
+  // lista y su cursor siguen siendo los de antes.
+  async function handleRefresh() {
+    if (
+      queueLoading ||
+      refreshControllerRef.current ||
+      loadMoreControllerRef.current ||
+      decisionInFlightRef.current
+    ) {
+      return
+    }
+    const generation = listGenerationRef.current
+    const controller = new AbortController()
+    refreshControllerRef.current = controller
+    setRefreshing(true)
+    setRefreshResult(undefined)
+    try {
+      const result = await listEvents(
+        listRequest(filter, historyStatus, query),
+        controller.signal,
+      )
+      if (generation !== listGenerationRef.current) return
+      setEvents((current) => replaceWithFirstPage(current, result.items))
+      setNextCursor(result.next_cursor)
+      setLoadMoreError(undefined)
+      setQueueError(undefined)
+      setRefreshResult({})
+    } catch (error) {
+      if (
+        generation !== listGenerationRef.current ||
+        (error instanceof DOMException && error.name === 'AbortError')
+      ) {
+        return
+      }
+      if (error instanceof ApiError && error.status === 401) {
+        onSessionExpired()
+        return
+      }
+      setRefreshResult({ error: describeApiError(error) })
+    } finally {
+      if (refreshControllerRef.current === controller) {
+        refreshControllerRef.current = null
+        setRefreshing(false)
+      }
+    }
+  }
+
   // Resuelve una decisión de resultado desconocido, siempre a petición del
   // operador. Primero consulta el estado. Si sigue pendiente y en la misma
   // versión, "retry" reenvía la misma intención (misma clave y mismo cuerpo) y
@@ -533,7 +690,9 @@ export function CentroOperativoScreen({
   const visibleEvents =
     filter === 'pending'
       ? events.filter((e) => e.review_status === 'pending')
-      : events
+      : filter === 'history'
+        ? events.filter((e) => e.review_status !== 'pending')
+        : events
   const showQueueOnMobile = !eventId
   const heading = filter === 'history' ? 'Historial' : 'Centro de vigilancia'
   const basePath = filter === 'history' ? '/historial' : '/centro'
@@ -602,6 +761,15 @@ export function CentroOperativoScreen({
           onSearch={setQuery}
           loading={queueLoading}
           error={queueError}
+          hasMore={nextCursor !== null}
+          loadingMore={loadingMore}
+          loadMoreError={loadMoreError}
+          onLoadMore={() => void handleLoadMore()}
+          refreshing={refreshing}
+          refreshResult={refreshResult}
+          refreshBlocked={deciding}
+          onRefresh={() => void handleRefresh()}
+          decidedOnly={filter === 'history' && historyStatus === 'all'}
           basePath={basePath}
         />
         {eventId ? (
