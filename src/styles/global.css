@@ -1,6 +1,26 @@
 @import 'tailwindcss';
 
 /*
- * Estilos globales. Los tokens de marca (colores, tipografía) se definirán
- * con `@theme` cuando se trabaje el diseño de Figma; todavía no existen.
+ * Tokens de marca extraídos de Figma (archivo Proyecto-ME): acceso
+ * (537:548, 537:16324, 626:8471…) y centro operativo (538:904, 539:17746…).
+ * Añade un color o fuente aquí solo cuando lo use una pantalla real.
  */
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --color-neutral-0: #ffffff;
+  --color-neutral-50: #f6f8fb;
+  --color-neutral-200: #dde3ea;
+  --color-neutral-500: #667085;
+  --color-neutral-700: #344054;
+  --color-neutral-900: #101828;
+  --color-midnight-900: #0b1526;
+  --color-brand-900: #0b1526;
+  --color-brand-700: #2545b5;
+  --color-brand-600: #3157d5;
+  --color-brand-50: #edf1ff;
+  --color-danger-600: #d72e42;
+  --color-danger-50: #fff0f1;
+  --color-warning-700: #9b5a00;
+  --color-success-600: #087d73;
+}

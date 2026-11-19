@@ -44,7 +44,99 @@ Instaladas en octubre de 2026 (rangos en `package.json`, versiones exactas en
   Si una actividad futura necesita loaders o acciones, se puede migrar a modo
   de datos (`createBrowserRouter`); esa decisión corresponde a esa actividad.
 - **`VITE_API_BASE_URL` opcional en tipos.** Aún no se usa; se volverá
-  obligatoria cuando exista el cliente HTTP.
+  obligatoria cuando exista el cliente HTTP. _(Superado en ME-66: hoy es
+  obligatoria, ver `src/vite-env.d.ts`.)_
+
+## Sesión con el backend (piloto)
+
+- **Transporte: `Authorization: Bearer`.** El backend devuelve un token
+  opaco en `session` al iniciar sesión (`POST /api/v1/access/sessions`) y
+  lo exige como Bearer en las rutas protegidas; no emite cookies. La web se
+  adapta a ese contrato sin cambiar el backend. Las peticiones salen con
+  `credentials: 'omit'`.
+- **Almacenamiento: solo en memoria.** El token vive en una variable de
+  `src/shared/api/httpClient.ts`, el único sitio que lo lee. No se usa
+  `localStorage`, `sessionStorage` ni cookies JavaScript, y nunca se
+  escribe en consola, URLs ni mensajes de error. Solo se envía a
+  `VITE_API_BASE_URL`.
+- **Ciclo de vida.** Un 401 en una petición autenticada borra el token y
+  la pantalla vuelve a `/iniciar-sesion` (`onSessionExpired`). Un 403 no
+  cierra la sesión. El logout (`DELETE /api/v1/access/sessions/current`)
+  borra el token local aunque la revocación falle.
+- **Rol.** La web es para cuentas `autoridad`: si inicia sesión otro rol,
+  se revoca la sesión y se muestra un aviso. Es una guarda de navegación;
+  la autorización real la hace el backend.
+- **Pendiente: persistencia tras recargar.** Con el token en memoria, F5
+  o una pestaña nueva obligan a iniciar sesión otra vez.
+- **Evolución prevista: cookie HttpOnly.** Coordinada con el backend
+  (`Set-Cookie` HttpOnly/Secure/SameSite y protección CSRF), quitaría el
+  token del alcance de JavaScript y resolvería la recarga. Requiere cambios
+  en la API; no se adelanta desde la web.
+
+## Registro de operadores (piloto)
+
+- **Invitación obligatoria.** `/registro` valida el código con
+  `POST /api/v1/invitations/validate` (no consume usos) y, con el
+  `invitation_token` firmado que devuelve (vale 30 min), registra con
+  `POST /api/v1/accounts/authority`. El servidor vuelve a comprobar la
+  invitación (vigencia, usos, correo o dominio permitido) y fija el rol
+  `autoridad`, la institución y las regiones; el cliente no envía ninguno.
+- **El registro abre sesión.** El backend responde `account`, `session` y
+  `next_action`. La web guarda `session` en el mismo almacén en memoria
+  que el login y navega a `/centro`, donde `OperatorShell` confirma sesión
+  y rol con `GET /api/v1/me`.
+- **Teléfono obligatorio.** `RegisterAuthorityIn` lo exige (1-32
+  caracteres), así que el formulario lo pide aunque Figma no lo dibuje.
+  El DNI se sigue pidiendo; el backend lo valida (8 dígitos) pero no lo
+  guarda.
+- **Sin verificación de correo.** El backend todavía no implementa
+  AUTH-REGISTER-AUTHORITY-WEB, AUTH-VERIFY ni AUTH-RESEND: la cuenta nace
+  activa con `email_verified_at` nulo. Por eso no se muestra el paso de
+  código de 6 dígitos de Figma (605:2455) ni hay cliente para esos
+  endpoints. Se recomienda emitir invitaciones con correo o dominio
+  permitido mientras falte la verificación.
+- **Sin `Idempotency-Key`.** Si la red falla tras un alta ya guardada, el
+  reintento responde `EMAIL_EXISTS` y la web pide iniciar sesión.
+
+## Reintentos de decisiones (piloto)
+
+- **Clave por intención.** La `Idempotency-Key` pertenece a una decisión
+  concreta: incidencia, versión, resultado, motivo y observación. Solo vive en
+  memoria y se pierde al recargar o cerrar sesión. Lo que el backend garantiza
+  (`services/idempotency.py`): misma clave y mismo cuerpo repiten la respuesta
+  guardada durante 24 h; con otro cuerpo responde `IDEMPOTENCY_CONFLICT`; un
+  comando fallido no deja clave registrada.
+- **Resultado desconocido.** Sin respuesta, un 5xx o una respuesta inutilizable
+  no prueban que la decisión no se guardara. La incidencia queda bloqueada para
+  cualquier otra decisión. El operador puede "Comprobar estado" (solo `GET`) o
+  "Comprobar y reintentar" (la misma intención). No hay reintentos automáticos.
+- **Siempre se consulta antes.** Solo se reenvía si `GET` muestra la incidencia
+  pendiente y en la misma versión. Si ya está decidida o cambió de versión, la
+  intención queda resuelta: el backend ya no puede aplicarla.
+- **Sin abandono.** Un `GET` pendiente no demuestra que el POST perdido no vaya a
+  llegar, y FastAPI no ofrece cancelarlo. Por eso no se puede elegir otra
+  decisión mientras siga incierta. La incidencia solo se libera si la intención
+  original recibe una respuesta definitiva o el estado del servidor cambia.
+- **Recarga.** Recargar o cerrar sesión pierde la intención y su clave. No cancela
+  el POST anterior, y después la web no puede saber que hubo uno incierto: solo
+  muestra lo que devuelva `GET`. No se guarda nada en el navegador.
+- **Autoría.** Una decisión solo se presenta como propia si `decision.actor_id`
+  y su contenido coinciden. Dos envíos simultáneos con la misma clave acaban en
+  `EVENT_ALREADY_DECIDED`, no en una repetición, así que un 409 tampoco prueba
+  que decidiera otra persona.
+
+## Evidencias de video (piloto)
+
+- **Formato de los clips.** El modelo los escribe con `cv2.VideoWriter` y fourcc
+  `mp4v` (MPEG-4 Part 2) y los sube a Cloudinary sin transformar. Chrome no
+  reproduce ese códec: un clip sintético generado con la misma llamada falla con
+  `MEDIA_ERR_SRC_NOT_SUPPORTED`. La conversión (por ejemplo a H.264) corresponde
+  al backend o al modelo; la web no construye URLs alternativas.
+- **Lo que hace la web.** Valida la URL y el tipo antes de crear el reproductor,
+  muestra "Cargando video…" y un mensaje con "Reintentar" si el navegador no
+  puede reproducirlo, y suelta la fuente al cambiar de incidencia. Un archivo
+  inaccesible y un códec no soportado dan el mismo error estándar, así que el
+  mensaje no los distingue.
 
 ## Pendientes conocidos
 

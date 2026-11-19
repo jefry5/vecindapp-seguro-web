@@ -44,9 +44,9 @@ Usa `npm ci` (no `npm install`) para instalar exactamente lo que fija
 cp .env.example .env.local
 ```
 
-| Variable            | Uso                                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| `VITE_API_BASE_URL` | URL base de la API del backend. **Configuración futura**: todavía no hay ningún cliente que la lea. |
+| Variable            | Uso                                                                               |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL` | URL base de la API del backend. **Requerida** por `src/shared/api/httpClient.ts`. |
 
 > ⚠️ Toda variable con prefijo `VITE_` se incluye en el JavaScript que se
 > envía al navegador y **cualquiera puede leerla**. Nunca guardes secretos
@@ -124,12 +124,28 @@ Convención de commits (en inglés): `tipo(ME-ID): descripción`, por ejemplo
   de variables de entorno.
 - AGENTS.md, skills locales y documentación.
 
-**Pendiente (actividades posteriores)**
+**Implementado en ME-66** (ver [docs/entregas/ME-66.md](docs/entregas/ME-66.md))
 
-- Todas las funcionalidades: acceso y sesión, cola de incidencias, evidencia,
-  contexto, historial, decisiones, avisos.
-- Diseño de Figma, tokens de marca, favicon y componentes compartidos.
-- Cliente HTTP e integración con la API (el contrato aún no está disponible).
+- Acceso: login, registro con invitación/verificación, recuperación.
+  _Actualizado:_ el registro funciona con invitación obligatoria contra
+  `POST /api/v1/accounts/authority` y entra directamente; la verificación
+  por correo queda pendiente del backend. Ver
+  [docs/decisiones-tecnicas.md](docs/decisiones-tecnicas.md#registro-de-operadores-piloto).
+- Centro operativo: bandeja de incidencias, evidencia, decisión
+  confirmar/descartar.
+- Cliente HTTP (`src/shared/api`) integrado contra contratos-api.md rev. 1.3;
+  **no verificado contra un backend real** (no hay uno desplegado todavía).
+- Sesión: `Authorization: Bearer` con el token solo en memoria; recargar
+  la página pide iniciar sesión de nuevo. Solo cuentas `autoridad`. Ver
+  [docs/decisiones-tecnicas.md](docs/decisiones-tecnicas.md#sesión-con-el-backend-piloto).
+- Tokens de marca (color, tipografía) extraídos de Figma.
+
+**Pendiente**
+
+- Avisos/notificaciones, historial, cuenta/preferencias.
+- Mapa (proveedor sin ratificar) y actualización en vivo sin recargar
+  (transporte de sincronización sin ratificar).
+- Favicon y componentes compartidos adicionales.
 - **Pruebas automatizadas**: se incorporará un framework de pruebas cuando
   existan comportamientos que verificar. Hoy no hay pruebas.
 - Lint de accesibilidad (`eslint-plugin-jsx-a11y` aún no soporta ESLint 10).
