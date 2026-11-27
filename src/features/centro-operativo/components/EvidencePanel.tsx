@@ -20,8 +20,10 @@ import {
   describeDiscardReason,
   formatDateTime,
   type DiscardReason,
+  type StatusFilter,
 } from '../eventCatalog'
 import type { DecisionTarget, EventDetail, EvidenceAccess } from '../types'
+import { StatusFilterDropdown } from './StatusFilterDropdown'
 
 type EvidencePanelProps = {
   event: EventDetail
@@ -51,6 +53,10 @@ type EvidencePanelProps = {
     nextHref: string | null
     label: string
   }
+  /** Filtro de tipo de alerta: vive aquí, junto a las flechas que recorren
+   * ese mismo conjunto (antes estaba suelto arriba de la pantalla). */
+  filter: StatusFilter
+  onFilterChange: (next: StatusFilter) => void
   className?: string
 }
 
@@ -70,6 +76,8 @@ export function EvidencePanel({
   onCheckUncertain,
   online,
   navigation,
+  filter,
+  onFilterChange,
   className,
 }: EvidencePanelProps) {
   const [discardOpen, setDiscardOpen] = useState(false)
@@ -125,12 +133,19 @@ export function EvidencePanel({
       className={`flex w-full flex-1 flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-5 shadow-sm ${className ?? ''}`}
       aria-label="Evidencia e incidencia"
     >
-      <div className="flex items-center gap-2 self-start rounded-xl border border-neutral-200 bg-neutral-50 px-2 py-1.5">
-        <NavArrow href={navigation.previousHref} label="Alerta anterior" flip />
-        <p className="min-w-28 text-center text-sm font-semibold text-neutral-900">
-          {navigation.label}
-        </p>
-        <NavArrow href={navigation.nextHref} label="Siguiente alerta" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-1.5 py-1">
+          <NavArrow
+            href={navigation.previousHref}
+            label="Alerta anterior"
+            flip
+          />
+          <p className="px-1 text-center text-sm font-semibold whitespace-nowrap text-neutral-900">
+            {navigation.label}
+          </p>
+          <NavArrow href={navigation.nextHref} label="Siguiente alerta" />
+        </div>
+        <StatusFilterDropdown value={filter} onChange={onFilterChange} />
       </div>
 
       <EvidenceMedia
@@ -500,9 +515,9 @@ function NavArrow({
   label: string
   flip?: boolean
 }) {
-  const className = `flex size-9 items-center justify-center rounded-lg text-neutral-700 outline-none hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-30`
+  const className = `flex size-7 items-center justify-center rounded-lg text-neutral-700 outline-none hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-30`
   const icon = (
-    <ArrowRightIcon className={`size-4 ${flip ? 'rotate-180' : ''}`} />
+    <ArrowRightIcon className={`size-3.5 ${flip ? 'rotate-180' : ''}`} />
   )
   if (!href) {
     return (

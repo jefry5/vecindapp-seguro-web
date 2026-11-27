@@ -41,22 +41,26 @@ export function StatusFilterDropdown({
   }, [open])
 
   return (
-    <div ref={containerRef} className="relative flex flex-col gap-1.5">
-      <span
-        id="status-filter-label"
-        className="text-[15px] font-semibold text-midnight-900"
-      >
-        {label}
-      </span>
+    <div ref={containerRef} className="relative">
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-labelledby="status-filter-label"
+        aria-label={`${label}: ${current?.label ?? ''}`}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-[52px] w-40 items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-4 text-[15px] outline-none hover:border-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+        className="flex h-11 w-40 items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-left outline-none hover:border-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
       >
-        {current?.label}
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span
+            id="status-filter-label"
+            className="text-[10px] font-semibold tracking-wide text-neutral-500 uppercase"
+          >
+            {label}
+          </span>
+          <span className="truncate text-sm font-semibold text-neutral-900">
+            {current?.label}
+          </span>
+        </span>
         <ChevronDownIcon
           className={`size-4 shrink-0 text-neutral-500 transition-transform ${open ? 'rotate-180' : ''}`}
         />
@@ -77,7 +81,7 @@ export function StatusFilterDropdown({
                 onChange(option.value)
                 setOpen(false)
               }}
-              className={`h-9 rounded-full px-3 text-left text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 ${
+              className={`h-8 rounded-full px-3 text-left text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 ${
                 option.value === value
                   ? 'bg-brand-600 text-white'
                   : 'text-neutral-700 hover:bg-neutral-50'

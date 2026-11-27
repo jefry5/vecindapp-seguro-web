@@ -27,7 +27,7 @@ const SEVERITY_COLOR: Record<Severity, string> = {
 // duplicar la bandeja completa.
 export function TableroScreen() {
   const navigate = useNavigate()
-  const { account, onSessionExpired } = useOperatorSession()
+  const { onSessionExpired } = useOperatorSession()
   const [pendingCount, setPendingCount] = useState<number>()
   const [preview, setPreview] = useState<EventSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -85,22 +85,11 @@ export function TableroScreen() {
     return () => controller.abort()
   }, [onSessionExpired])
 
-  const firstName = account?.name.split(' ')[0] ?? ''
-
   return (
     <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-900 sm:text-[28px]">
-          Hola, {firstName}
-        </h1>
-        <p className="text-sm text-neutral-500">
-          {account?.scope_label ?? 'Resumen de tu ámbito de vigilancia.'}
-        </p>
-      </div>
-
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex items-center gap-4 rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
-          <p className="text-4xl font-bold text-danger-600">
+        <div className="flex items-center gap-4 border border-neutral-200 bg-white p-4">
+          <p className="text-3xl font-semibold text-danger-600">
             {loading ? '—' : (pendingCount ?? '—')}
           </p>
           <div>
@@ -115,10 +104,10 @@ export function TableroScreen() {
 
         <Link
           to="/centro"
-          className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-brand-900 p-5 text-white shadow-sm transition-colors outline-none hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+          className="flex items-center justify-between gap-3 border border-neutral-200 bg-brand-900 p-4 text-white transition-colors outline-none hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
         >
           <div className="flex items-center gap-3">
-            <ShieldIcon className="size-7 shrink-0" />
+            <ShieldIcon className="size-6 shrink-0" />
             <div>
               <p className="text-sm font-semibold">Centro de vigilancia</p>
               <p className="text-xs text-white/70">Revisar alertas en curso</p>

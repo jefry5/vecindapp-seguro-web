@@ -610,11 +610,15 @@ export function CentroOperativoScreen() {
 
   function handleFilterChange(next: StatusFilter) {
     setFilter(next)
+    // La incidencia abierta puede no estar en el nuevo filtro: en vez de
+    // mostrarla "fuera de la cola", se suelta el id de la URL para que, al
+    // cargar la nueva lista, el efecto de redirección lleve a la más
+    // reciente de ese filtro (misma ruta que al entrar sin incidencia).
+    if (eventId) void navigate(basePath, { replace: true })
   }
 
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
-      <StatusFilterDropdown value={filter} onChange={handleFilterChange} />
       {decisionNotice ? (
         <p
           role={decisionNotice.failed ? 'alert' : 'status'}
@@ -641,6 +645,13 @@ export function CentroOperativoScreen() {
             </Link>
           </p>
         ))}
+      {!selectedDetail ? (
+        // Con un caso abierto, el filtro vive junto a las flechas de
+        // navegación en EvidencePanel. Sin eso que mostrar (cargando, vacío
+        // o con error), se mantiene aquí para no dejar al operador sin forma
+        // de cambiarlo.
+        <StatusFilterDropdown value={filter} onChange={handleFilterChange} />
+      ) : null}
       {!eventId && !queueLoading && queueError ? (
         // No se pudo saber cuál es la última del filtro: sin esto, la
         // pantalla se quedaría en "Cargando incidencia…" para siempre.
@@ -678,6 +689,8 @@ export function CentroOperativoScreen() {
             onCheckUncertain={() => void handleResolveUncertain('check')}
             online={online}
             navigation={navigation}
+            filter={filter}
+            onFilterChange={handleFilterChange}
           />
           <ContextPanel
             key={`${selectedDetail.id}-context`}

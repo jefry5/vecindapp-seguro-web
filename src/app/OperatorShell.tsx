@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Outlet, useNavigate } from 'react-router'
 import { getCurrentAccount, logout } from '@/shared/api/session'
 import {
@@ -12,12 +12,18 @@ import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
 import { CuentaDialog } from '@/features/cuenta/CuentaDialog'
 import { PreferenciasDialog } from '@/features/cuenta/PreferenciasDialog'
 import { AvisosDialog } from '@/features/avisos/AvisosDialog'
+import { listAuthorityNotices } from '@/features/avisos/api'
 import { CloseIcon } from '@/shared/components/icons'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { OperatorSessionContext } from '@/shared/context/OperatorSessionContext'
 
 type DialogKind = 'cuenta' | 'avisos' | 'preferencias' | null
+
+// Ningún contrato de NTF-* expone push/WebSocket (ver avisos/api.ts): se
+// sondea NTF-LIST para notar avisos nuevos desde la última vez que se abrió
+// el panel. 30 s: suficiente para sentirse al día sin saturar al backend.
+const NOTICES_POLL_INTERVAL_MS = 30_000
 
 // Capa de composición (src/app/ puede importar de src/features/*; un
 // módulo de features no puede importar de otro — docs/estructura.md).
@@ -37,6 +43,11 @@ export function OperatorShell() {
   const [sessionError, setSessionError] = useState<string>()
   const [dialog, setDialog] = useState<DialogKind>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [newNoticesCount, setNewNoticesCount] = useState(0)
+  // Marca hasta cuándo ya se vieron avisos (al abrir el panel). `null` hasta
+  // el primer sondeo: lo que ya existía al entrar no cuenta como "nuevo".
+  const seenNoticesAtRef = useRef<string | null>(null)
+  const baselineReadyRef = useRef(false)
 
   const handleSessionExpired = useCallback(() => {
     clearSessionToken()
@@ -82,6 +93,49 @@ export function OperatorShell() {
       })
     return () => controller.abort()
   }, [hasToken, handleSessionExpired])
+
+  useEffect(() => {
+    if (!hasToken) return
+    let cancelled = false
+
+    async function poll() {
+      // Un sondeo fallido no es un error de sesión (NTF-LIST no distingue
+      // 401 aquí de un corte de red); el siguiente intento lo resuelve.
+      const page = await listAuthorityNotices().catch(() => null)
+      if (!page || cancelled) return
+      const latest = page.items.reduce<string | null>(
+        (max, notice) =>
+          !max || notice.occurred_at > max ? notice.occurred_at : max,
+        null,
+      )
+      if (!baselineReadyRef.current) {
+        // Primer sondeo: lo que ya existía no cuenta como nuevo.
+        seenNoticesAtRef.current = latest
+        baselineReadyRef.current = true
+        return
+      }
+      const seenAt = seenNoticesAtRef.current
+      const freshCount = page.items.filter(
+        (notice) => !seenAt || notice.occurred_at > seenAt,
+      ).length
+      setNewNoticesCount(freshCount)
+    }
+
+    void poll()
+    const interval = setInterval(() => void poll(), NOTICES_POLL_INTERVAL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [hasToken])
+
+  function handleOpenAvisos() {
+    // Se marcan como vistos todos los avisos hasta ahora: el sondeo
+    // siguiente solo contará lo que llegue después de este momento.
+    seenNoticesAtRef.current = new Date().toISOString()
+    setNewNoticesCount(0)
+    setDialog('avisos')
+  }
 
   async function handleLogout() {
     // logout() olvida el token local aunque la revocación falle; en ambos
@@ -152,8 +206,9 @@ export function OperatorShell() {
           <TopBar
             account={account}
             online={online}
+            newNoticesCount={newNoticesCount}
             onOpenAccount={() => setDialog('cuenta')}
-            onOpenAvisos={() => setDialog('avisos')}
+            onOpenAvisos={handleOpenAvisos}
             onLogout={() => void handleLogout()}
             onOpenSidebar={() => setSidebarOpen(true)}
           />

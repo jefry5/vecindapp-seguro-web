@@ -6,7 +6,18 @@
  * Añade un color o fuente aquí solo cuando lo use una pantalla real.
  */
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: 'Public Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Escala más contenida: paneles y controles con esquinas marcadas en vez
+     de las muy redondeadas por defecto, acorde a un panel de operaciones
+     (no a una app de consumo). rounded-full (insignias/avatar) no cambia. */
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.375rem;
+  --radius-2xl: 0.5rem;
+
+  /* Tarjetas planas con borde en vez de sombra decorativa; se conserva la
+     sombra de superposición real (menús, diálogos) en --shadow-md y superior. */
+  --shadow-sm: 0 0 #0000;
 
   --color-neutral-0: #ffffff;
   --color-neutral-50: #f6f8fb;
@@ -28,6 +39,7 @@
 @layer base {
   body {
     -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Microinteracción consistente en toda la app: estados de color y sombra

@@ -100,6 +100,35 @@ export function ContextPanel({
       className={`flex w-full flex-col gap-3.5 rounded-xl border border-neutral-200 bg-white p-5 shadow-sm lg:w-96 lg:shrink-0 ${className ?? ''}`}
       aria-label="Contexto del evento"
     >
+      <div
+        className={`flex items-start gap-3 rounded-lg p-3 ${
+          event.review_status === 'pending' && event.severity === 'high'
+            ? 'bg-danger-50'
+            : 'bg-neutral-50'
+        }`}
+      >
+        {event.review_status === 'pending' && event.severity === 'high' ? (
+          <AlertTriangleIcon className="mt-1 size-6 shrink-0 text-danger-600" />
+        ) : null}
+        <div className="flex flex-1 flex-col gap-1">
+          <span
+            className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${caseStatusBadge(event.severity, event.review_status)}`}
+          >
+            {describeCaseStatus(event.severity, event.review_status)}
+          </span>
+          <p className="text-lg font-semibold text-neutral-900">
+            {describeEventType(event.type)}
+          </p>
+          <p className="flex items-center gap-1 text-[13px] text-neutral-700">
+            <CameraIcon className="size-3.5 shrink-0 text-neutral-500" />
+            {event.camera.name} · {event.camera.zone}
+          </p>
+          <p className="text-[13px] text-neutral-500">
+            {new Date(event.occurred_at).toLocaleString('es-PE')}
+          </p>
+        </div>
+      </div>
+
       <h2 className="text-xs font-bold tracking-wide text-neutral-500 uppercase">
         Ubicación del evento
       </h2>
@@ -154,35 +183,6 @@ export function ContextPanel({
           ) : null}
         </>
       )}
-
-      <div
-        className={`flex items-start gap-3 rounded-lg p-3 ${
-          event.review_status === 'pending' && event.severity === 'high'
-            ? 'bg-danger-50'
-            : 'bg-neutral-50'
-        }`}
-      >
-        {event.review_status === 'pending' && event.severity === 'high' ? (
-          <AlertTriangleIcon className="mt-1 size-6 shrink-0 text-danger-600" />
-        ) : null}
-        <div className="flex flex-1 flex-col gap-1">
-          <span
-            className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${caseStatusBadge(event.severity, event.review_status)}`}
-          >
-            {describeCaseStatus(event.severity, event.review_status)}
-          </span>
-          <p className="text-xl font-semibold text-neutral-900">
-            {describeEventType(event.type)}
-          </p>
-          <p className="flex items-center gap-1 text-[13px] text-neutral-700">
-            <CameraIcon className="size-3.5 shrink-0 text-neutral-500" />
-            {event.camera.name} · {event.camera.zone}
-          </p>
-          <p className="text-[13px] text-neutral-500">
-            {new Date(event.occurred_at).toLocaleString('es-PE')}
-          </p>
-        </div>
-      </div>
 
       <h2 className="text-xs font-bold tracking-wide text-neutral-500 uppercase">
         Actividad del caso

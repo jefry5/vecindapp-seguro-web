@@ -82,19 +82,18 @@ export function QueuePanel({
         Historial de incidencias
       </h2>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-end">
           <StatusFilterDropdown value={filter} onChange={onFilterChange} />
           <label className="flex flex-1 flex-col gap-1.5">
-            <span className="text-[15px] font-semibold text-midnight-900">
-              Buscar por evento o negocio
-            </span>
+            <span className="sr-only">Buscar por evento o negocio</span>
             <div className="relative">
               <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-neutral-500" />
               <input
                 type="search"
                 value={query}
                 onChange={handleSearchChange}
-                className="h-[52px] w-full rounded-xl border border-neutral-200 pr-4 pl-11 text-[15px] hover:border-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                placeholder="Buscar por evento o negocio"
+                className="h-9 w-full rounded-xl border border-neutral-200 pr-4 pl-11 text-sm hover:border-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
               />
             </div>
           </label>

@@ -97,7 +97,10 @@ export function IncidentsMap({
     <div
       ref={containerRef}
       aria-label="Mapa con la ubicación de las incidencias pendientes"
-      className={`h-full w-full rounded-lg ${className ?? ''}`}
+      // Leaflet usa z-index internos de hasta 1000 (controles, popups) que
+      // sin esto compiten con el resto de la página en vez de quedar
+      // contenidos en el mapa — por eso se veía por encima de un diálogo.
+      className={`isolate h-full w-full rounded-lg ${className ?? ''}`}
     />
   )
 }
