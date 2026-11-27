@@ -12,7 +12,9 @@ import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
 import { CuentaDialog } from '@/features/cuenta/CuentaDialog'
 import { PreferenciasDialog } from '@/features/cuenta/PreferenciasDialog'
 import { AvisosDialog } from '@/features/avisos/AvisosDialog'
-import { OperatorHeader } from './OperatorHeader'
+import { CloseIcon } from '@/shared/components/icons'
+import { Sidebar } from './Sidebar'
+import { TopBar } from './TopBar'
 import { OperatorSessionContext } from '@/shared/context/OperatorSessionContext'
 
 type DialogKind = 'cuenta' | 'avisos' | 'preferencias' | null
@@ -34,11 +36,21 @@ export function OperatorShell() {
   const [preferences, setPreferences] = useState<Preferences | null>(null)
   const [sessionError, setSessionError] = useState<string>()
   const [dialog, setDialog] = useState<DialogKind>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
 
   const handleSessionExpired = useCallback(() => {
     clearSessionToken()
     void navigate('/iniciar-sesion', { replace: true })
   }, [navigate])
+
+  useEffect(() => {
+    if (!sidebarOpen) return
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSidebarOpen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [sidebarOpen])
 
   useEffect(() => {
     if (!hasToken) return
@@ -113,14 +125,40 @@ export function OperatorShell() {
 
   return (
     <OperatorSessionContext.Provider value={sessionValue}>
-      <div className="flex min-h-svh flex-col bg-neutral-50">
-        <OperatorHeader
-          account={account}
-          online={online}
-          onOpenAccount={() => setDialog('cuenta')}
-          onOpenAvisos={() => setDialog('avisos')}
-        />
-        <Outlet />
+      <div className="flex h-svh bg-neutral-50">
+        <Sidebar className="hidden lg:flex" />
+        {sidebarOpen ? (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <button
+              type="button"
+              aria-label="Cerrar navegación"
+              onClick={() => setSidebarOpen(false)}
+              className="animate-dialog-backdrop absolute inset-0 bg-neutral-900/50"
+            />
+            <div className="animate-sidebar-in relative flex h-full">
+              <Sidebar onNavigate={() => setSidebarOpen(false)} />
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Cerrar navegación"
+                className="mt-2 ml-2 flex size-10 shrink-0 items-center justify-center rounded-xl text-white outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <CloseIcon className="size-5" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+        <div className="flex h-svh flex-1 flex-col overflow-y-auto">
+          <TopBar
+            account={account}
+            online={online}
+            onOpenAccount={() => setDialog('cuenta')}
+            onOpenAvisos={() => setDialog('avisos')}
+            onLogout={() => void handleLogout()}
+            onOpenSidebar={() => setSidebarOpen(true)}
+          />
+          <Outlet />
+        </div>
       </div>
       {dialog === 'cuenta' && account ? (
         <CuentaDialog

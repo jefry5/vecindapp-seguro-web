@@ -35,14 +35,14 @@ export function Dialog({
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4">
+    <div className="animate-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/50 p-4 backdrop-blur-sm">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`flex w-full ${maxWidthClassName} flex-col gap-4 rounded-xl border border-neutral-200 bg-white p-6 outline-none`}
+        className={`animate-dialog-content flex max-h-[85vh] w-full ${maxWidthClassName} flex-col gap-4 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-6 shadow-xl outline-none`}
       >
         <p id={titleId} className="text-[22px] font-semibold text-neutral-900">
           {title}

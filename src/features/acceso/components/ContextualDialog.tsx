@@ -39,7 +39,7 @@ export function ContextualDialog({
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4">
+    <div className="animate-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/50 p-4 backdrop-blur-sm">
       <div
         ref={dialogRef}
         role="alertdialog"
@@ -47,7 +47,7 @@ export function ContextualDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="flex w-full max-w-[358px] flex-col gap-4 rounded-xl border border-neutral-200 bg-white p-4 outline-none"
+        className="animate-dialog-content flex w-full max-w-[358px] flex-col gap-4 rounded-xl border border-neutral-200 bg-white p-4 shadow-xl outline-none"
       >
         <p
           id={titleId}

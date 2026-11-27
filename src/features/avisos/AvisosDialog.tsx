@@ -68,15 +68,15 @@ export function AvisosDialog({
             <button
               type="button"
               onClick={() => openCase(notice.event_id)}
-              className="flex w-full flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-left hover:bg-neutral-50"
+              className="flex w-full min-w-0 flex-col gap-1 rounded-lg border border-neutral-200 bg-white p-2 text-left outline-none hover:border-neutral-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
             >
-              <p className="text-xs font-semibold text-danger-600">
+              <span className="inline-flex w-fit items-center rounded-full bg-danger-600/10 px-2 py-0.5 text-[11px] font-semibold text-danger-600">
                 {statusLabel(notice)}
-              </p>
+              </span>
               <p className="text-sm font-semibold text-neutral-900">
                 {describeEventType(notice.type)}
               </p>
-              <p className="text-xs font-medium text-neutral-500">
+              <p className="text-xs font-medium break-all text-neutral-500">
                 {notice.event_id} · {relativeTime(notice.occurred_at)}
               </p>
             </button>

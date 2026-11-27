@@ -36,7 +36,8 @@ export type EventSummary = {
 export type EventPage = {
   items: EventSummary[]
   next_cursor: string | null
-  summary: { pending_count: number; scope: string }
+  // Ausente si la petición no mandó `include_summary=true` (EVT-LIST).
+  summary?: { pending_count: number; scope: 'same_filters' }
 }
 
 export type GeoPoint = { latitude: number; longitude: number }

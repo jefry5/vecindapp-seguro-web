@@ -26,7 +26,7 @@ export function LoginRoute() {
         setSubmitError('Esta web es solo para cuentas de autoridad.')
         return
       }
-      void navigate('/centro', { replace: true })
+      void navigate('/tablero', { replace: true })
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 401) {

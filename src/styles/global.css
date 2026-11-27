@@ -24,3 +24,74 @@
   --color-warning-700: #9b5a00;
   --color-success-600: #087d73;
 }
+
+@layer base {
+  body {
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Microinteracción consistente en toda la app: estados de color y sombra
+     se sienten (no saltan) sin animar layout ni afectar el rendimiento. */
+  a,
+  button,
+  input,
+  textarea,
+  select,
+  [role='tab'] {
+    transition-property:
+      background-color, border-color, color, box-shadow, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  button:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  /* Scrollbar discreto para los paneles internos (bandeja de incidencias,
+     diálogos largos); el navegador sigue controlando el desplazamiento. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-neutral-200) transparent;
+  }
+}
+
+@keyframes dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.animate-dialog-backdrop {
+  animation: dialog-backdrop-in 150ms ease-out;
+}
+
+.animate-dialog-content {
+  animation: dialog-content-in 180ms ease-out;
+}
+
+@keyframes sidebar-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-sidebar-in {
+  animation: sidebar-in 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dialog-backdrop,
+  .animate-dialog-content,
+  .animate-sidebar-in {
+    animation: none;
+  }
+}

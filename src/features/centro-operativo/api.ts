@@ -29,6 +29,9 @@ export async function listEvents(
   if (filter.reviewStatus) params.set('review_status', filter.reviewStatus)
   if (filter.q) params.set('q', filter.q)
   if (filter.cursor) params.set('cursor', filter.cursor)
+  // Sin esto, `summary` (pendientes del ámbito bajo estos mismos filtros) no
+  // viaja en la respuesta: el servicio solo lo calcula si se pide explícito.
+  params.set('include_summary', 'true')
   const query = params.toString()
   const data = await apiRequest<unknown>(
     `/api/v1/events${query ? `?${query}` : ''}`,

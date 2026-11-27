@@ -34,7 +34,9 @@ export function PasswordField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           className={`h-[52px] w-full rounded-xl border py-0 pr-[52px] pl-4 text-[15px] text-neutral-900 placeholder:text-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
-            error ? 'border-danger-600' : 'border-neutral-200'
+            error
+              ? 'border-danger-600'
+              : 'border-neutral-200 hover:border-neutral-500'
           } ${className ?? ''}`}
           {...inputProps}
         />
@@ -43,7 +45,7 @@ export function PasswordField({
           onClick={() => setVisible((current) => !current)}
           aria-pressed={visible}
           aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-          className="absolute top-0 right-0 flex size-[44px] items-center justify-center text-neutral-900"
+          className="absolute top-0 right-0 flex size-[44px] items-center justify-center rounded-xl text-neutral-700 outline-none hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600"
         >
           <EyeIcon className="size-5" />
         </button>
