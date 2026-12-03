@@ -1,4 +1,8 @@
-import { apiRequest, clearSessionToken } from './httpClient'
+import {
+  apiRequest,
+  clearSessionIfCurrent,
+  getSessionRevision,
+} from './httpClient'
 import {
   isAccount,
   isPreferences,
@@ -47,11 +51,17 @@ export async function updatePreferences(
  * del servidor vence sola al terminar su TTL.
  */
 export async function logout(): Promise<void> {
+  const sessionRevision = getSessionRevision()
+  let failed = false
   try {
     await apiRequest<void>('/api/v1/access/sessions/current', {
       method: 'DELETE',
     })
-  } finally {
-    clearSessionToken()
+  } catch {
+    failed = true
+  }
+  const removed = clearSessionIfCurrent(sessionRevision)
+  if (failed || !removed) {
+    throw new Error('No se pudo confirmar el cierre de sesión.')
   }
 }

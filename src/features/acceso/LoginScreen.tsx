@@ -9,6 +9,7 @@ import { emailError, passwordRequiredError } from './validation'
 export type LoginCredentials = {
   email: string
   password: string
+  remember: boolean
 }
 
 type LoginScreenProps = {
@@ -27,6 +28,7 @@ export function LoginScreen({
 }: LoginScreenProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [remember, setRemember] = useState(false)
   const [errors, setErrors] = useState<{ email?: string; password?: string }>(
     {},
   )
@@ -39,7 +41,7 @@ export function LoginScreen({
     }
     setErrors(nextErrors)
     if (!nextErrors.email && !nextErrors.password) {
-      onSubmit({ email, password })
+      onSubmit({ email, password, remember })
     }
   }
 
@@ -77,6 +79,15 @@ export function LoginScreen({
           onChange={(event) => setPassword(event.target.value)}
           error={errors.password}
         />
+        <label className="flex items-center gap-2 text-sm text-neutral-700">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(event) => setRemember(event.target.checked)}
+            className="size-4 accent-brand-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+          />
+          Recordar sesión
+        </label>
         <AuthLink to="/recuperar-contrasena">
           ¿Olvidaste tu contraseña?
         </AuthLink>

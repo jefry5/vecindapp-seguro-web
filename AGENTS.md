@@ -38,9 +38,10 @@ npm run typecheck     # tsc -b
 npm run format        # aplica Prettier
 npm run format:check  # comprueba Prettier
 npm run check         # lint + typecheck + format:check + build
+node --test tests/session.test.mjs # sesiones con respuestas simuladas
 ```
 
-No hay pruebas automatizadas todavía; no afirmes haberlas ejecutado.
+Las pruebas de sesión usan respuestas y tokens ficticios; informa sus resultados reales.
 
 ## Convenciones de código
 
@@ -85,9 +86,10 @@ No hay pruebas automatizadas todavía; no afirmes haberlas ejecutado.
   **Nunca** pongas secretos en ella ni en el código.
 - Declara cada variable nueva en `.env.example` y en `src/vite-env.d.ts`.
 - `.env` y `.env.*` están ignorados; solo se versiona `.env.example`.
-- El token de sesión vive solo en memoria de `src/shared/api/httpClient.ts`.
-  No lo guardes en `localStorage`, `sessionStorage` ni cookies JS, no lo
-  registres ni lo pongas en URLs. Detalle en
+- El token de sesión se mantiene en memoria y, para recuperar la sesión,
+  en `sessionStorage` o, con «Recordar sesión», en `localStorage`. Nunca
+  registres el token ni lo pongas en URLs o cookies JS. Estos almacenes son
+  accesibles ante XSS; el servidor valida vigencia y revocación. Detalle en
   [docs/decisiones-tecnicas.md](docs/decisiones-tecnicas.md).
 
 ## Reglas del producto (resumen)

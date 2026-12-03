@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { Navigate, Outlet, useNavigate } from 'react-router'
 import { getCurrentAccount, logout } from '@/shared/api/session'
 import {
   ApiError,
   NetworkError,
-  clearSessionToken,
+  getSessionRevision,
+  getSessionNotice,
   hasSessionToken,
+  isPersistenceUnavailable,
+  subscribeSession,
 } from '@/shared/api/httpClient'
 import { isAuthority, type Account, type Preferences } from '@/shared/api/types'
 import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
@@ -32,26 +42,39 @@ const NOTICES_POLL_INTERVAL_MS = 30_000
 // diálogos que el header abre. Las rutas protegidas solo se montan cuando
 // AUTH-ME confirma la sesión y el rol autoridad.
 export function OperatorShell() {
+  const revision = useSyncExternalStore(subscribeSession, getSessionRevision)
+  return <OperatorSession key={revision} />
+}
+
+function OperatorSession() {
   const navigate = useNavigate()
   const online = useOnlineStatus()
-  // El token vive solo en memoria (httpClient): sin él no hay sesión que
-  // confirmar y no se hace ninguna petición autenticada.
   const hasToken = hasSessionToken()
 
   const [account, setAccount] = useState<Account | null>(null)
   const [preferences, setPreferences] = useState<Preferences | null>(null)
   const [sessionError, setSessionError] = useState<string>()
+  const [validationAttempt, setValidationAttempt] = useState(0)
+  const [storageWarning, setStorageWarning] = useState(isPersistenceUnavailable)
   const [dialog, setDialog] = useState<DialogKind>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [newNoticesCount, setNewNoticesCount] = useState(0)
+  const [noticesForbidden, setNoticesForbidden] = useState(false)
   // Marca hasta cuándo ya se vieron avisos (al abrir el panel). `null` hasta
   // el primer sondeo: lo que ya existía al entrar no cuenta como "nuevo".
   const seenNoticesAtRef = useRef<string | null>(null)
   const baselineReadyRef = useRef(false)
 
   const handleSessionExpired = useCallback(() => {
-    clearSessionToken()
-    void navigate('/iniciar-sesion', { replace: true })
+    // El cliente ya invalidó la sesión asociada al 401. Una respuesta tardía
+    // no debe cerrar una sesión distinta iniciada mientras tanto.
+    if (!hasSessionToken()) {
+      const notice = getSessionNotice()
+      void navigate('/iniciar-sesion', {
+        replace: true,
+        state: notice ? { notice } : undefined,
+      })
+    }
   }, [navigate])
 
   useEffect(() => {
@@ -66,8 +89,10 @@ export function OperatorShell() {
   useEffect(() => {
     if (!hasToken) return
     const controller = new AbortController()
+    let cancelled = false
     getCurrentAccount(controller.signal)
       .then((result) => {
+        if (cancelled) return
         if (!isAuthority(result.account)) {
           // Sesión válida de otro rol: se revoca y se vuelve al acceso.
           void logout()
@@ -79,6 +104,7 @@ export function OperatorShell() {
         setPreferences(result.preferences)
       })
       .catch((error: unknown) => {
+        if (cancelled) return
         if (error instanceof ApiError && error.status === 401) {
           handleSessionExpired()
           return
@@ -87,22 +113,34 @@ export function OperatorShell() {
           setSessionError('No se pudo conectar con el servidor.')
           return
         }
+        if (error instanceof ApiError && error.status === 403) {
+          setSessionError('No tienes permiso para acceder a esta aplicación.')
+          return
+        }
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
           setSessionError('No se pudo confirmar la sesión.')
         }
       })
-    return () => controller.abort()
-  }, [hasToken, handleSessionExpired])
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [hasToken, handleSessionExpired, validationAttempt])
 
   useEffect(() => {
-    if (!hasToken) return
+    if (!hasToken || !account || !preferences) return
     let cancelled = false
 
     async function poll() {
-      // Un sondeo fallido no es un error de sesión (NTF-LIST no distingue
-      // 401 aquí de un corte de red); el siguiente intento lo resuelve.
-      const page = await listAuthorityNotices().catch(() => null)
+      // El cliente invalida centralmente los 401, incluso en este sondeo.
+      const page = await listAuthorityNotices().catch((error: unknown) => {
+        if (!cancelled && error instanceof ApiError && error.status === 403) {
+          setNoticesForbidden(true)
+        }
+        return null
+      })
       if (!page || cancelled) return
+      setNoticesForbidden(false)
       const latest = page.items.reduce<string | null>(
         (max, notice) =>
           !max || notice.occurred_at > max ? notice.occurred_at : max,
@@ -127,7 +165,7 @@ export function OperatorShell() {
       cancelled = true
       clearInterval(interval)
     }
-  }, [hasToken])
+  }, [hasToken, account, preferences])
 
   function handleOpenAvisos() {
     // Se marcan como vistos todos los avisos hasta ahora: el sondeo
@@ -140,8 +178,19 @@ export function OperatorShell() {
   async function handleLogout() {
     // logout() olvida el token local aunque la revocación falle; en ambos
     // casos se vuelve al acceso.
-    await logout().catch(() => undefined)
-    void navigate('/iniciar-sesion', { replace: true })
+    let notice: string | undefined
+    try {
+      await logout()
+    } catch {
+      notice =
+        'Se cerró la sesión localmente, pero no se pudo confirmar la revocación o la eliminación del almacenamiento. Comprueba tu conexión.'
+    }
+    if (!hasSessionToken()) {
+      void navigate('/iniciar-sesion', {
+        replace: true,
+        state: notice ? { notice } : undefined,
+      })
+    }
   }
 
   const sessionValue = useMemo(
@@ -156,7 +205,22 @@ export function OperatorShell() {
   )
 
   if (!hasToken) {
-    return <Navigate to="/iniciar-sesion" replace />
+    return (
+      <Navigate
+        to="/iniciar-sesion"
+        replace
+        state={
+          isPersistenceUnavailable()
+            ? {
+                notice:
+                  'No se pudo comprobar o limpiar el almacenamiento. Una sesión anterior podría seguir disponible en el navegador.',
+              }
+            : getSessionNotice()
+              ? { notice: getSessionNotice() }
+              : undefined
+        }
+      />
+    )
   }
 
   // Hasta que AUTH-ME confirme sesión y rol no se monta ninguna pantalla
@@ -165,9 +229,21 @@ export function OperatorShell() {
     return (
       <main className="flex min-h-svh items-center justify-center bg-neutral-50 px-4">
         {sessionError ? (
-          <p role="alert" className="text-[13px] text-danger-600">
-            {sessionError}
-          </p>
+          <div className="flex flex-col items-center gap-3">
+            <p role="alert" className="text-[13px] text-danger-600">
+              {sessionError}
+            </p>
+            <button
+              type="button"
+              className="text-sm font-semibold text-brand-600 underline"
+              onClick={() => {
+                setSessionError(undefined)
+                setValidationAttempt((value) => value + 1)
+              }}
+            >
+              Reintentar
+            </button>
+          </div>
         ) : (
           <p role="status" className="text-sm text-neutral-500">
             Verificando sesión…
@@ -179,6 +255,31 @@ export function OperatorShell() {
 
   return (
     <OperatorSessionContext.Provider value={sessionValue}>
+      {noticesForbidden ? (
+        <p
+          role="alert"
+          className="fixed top-4 right-4 z-50 max-w-sm rounded-xl bg-neutral-900 p-4 text-sm text-white"
+        >
+          No tienes permiso para consultar los avisos.
+        </p>
+      ) : null}
+      {storageWarning ? (
+        <div
+          role="alert"
+          className="fixed right-4 bottom-4 z-50 max-w-sm rounded-xl bg-neutral-900 p-4 text-sm text-white"
+        >
+          No se pudo confirmar el almacenamiento o la eliminación de una sesión
+          anterior. Podrías tener que iniciar sesión al recargar; revisa el
+          almacenamiento del navegador si compartes este equipo.
+          <button
+            type="button"
+            className="ml-2 underline"
+            onClick={() => setStorageWarning(false)}
+          >
+            Cerrar
+          </button>
+        </div>
+      ) : null}
       <div className="flex h-svh bg-neutral-50">
         <Sidebar className="hidden lg:flex" />
         {sidebarOpen ? (
