@@ -4,8 +4,8 @@ import { BellIcon, MenuIcon } from '@/shared/components/icons'
 type TopBarProps = {
   account: Account | null
   online: boolean
-  /** Avisos (NTF-LIST) llegados desde que se abrió el panel por última vez. */
-  newNoticesCount: number
+  unreadCount: number | null
+  noticesStale: boolean
   onOpenAccount: () => void
   onOpenAvisos: () => void
   onLogout: () => void
@@ -24,7 +24,8 @@ const ROLE_LABEL: Record<string, string> = {
 export function TopBar({
   account,
   online,
-  newNoticesCount,
+  unreadCount,
+  noticesStale,
   onOpenAccount,
   onOpenAvisos,
   onLogout,
@@ -64,21 +65,24 @@ export function TopBar({
       <button
         type="button"
         onClick={onOpenAvisos}
-        aria-label={
-          newNoticesCount > 0
-            ? `Avisos, ${newNoticesCount} nuevos`
-            : 'Avisos'
-        }
+        aria-label={`${unreadCount === null ? 'Avisos, cantidad sin confirmar' : unreadCount >= 10 ? 'Avisos, más de 9 avisos sin leer' : `Avisos, ${unreadCount} avisos sin leer`}${noticesStale ? ', información posiblemente desactualizada' : ''}`}
         title="Avisos"
         className="relative ml-auto flex size-10 shrink-0 items-center justify-center rounded-xl text-neutral-700 outline-none hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
       >
         <BellIcon className="size-5" />
-        {newNoticesCount > 0 ? (
+        {noticesStale ? (
+          <span
+            aria-hidden="true"
+            title="Información de avisos desactualizada"
+            className="absolute right-0 bottom-0 size-2 rounded-full bg-danger-600"
+          />
+        ) : null}
+        {(unreadCount ?? 0) > 0 ? (
           <span
             aria-hidden="true"
             className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-600 px-1 text-[10px] font-bold text-white"
           >
-            {newNoticesCount > 9 ? '9+' : newNoticesCount}
+            {unreadCount !== null && unreadCount >= 10 ? '9+' : unreadCount}
           </span>
         ) : null}
       </button>
