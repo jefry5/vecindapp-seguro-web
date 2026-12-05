@@ -1,4 +1,4 @@
-import {
+﻿import {
   useEffect,
   useLayoutEffect,
   useRef,
@@ -14,6 +14,8 @@ import {
   CheckCircleIcon,
   XCircleIcon,
 } from '@/shared/components/icons'
+import { CorrectionDialog } from './CorrectionDialog'
+import type { CorrectionIntent } from '../correctionIntents'
 import type { DecisionIntent } from '../decisionIntents'
 import {
   DISCARD_REASONS,
@@ -38,6 +40,11 @@ type EvidencePanelProps = {
     target: DecisionTarget,
     extra?: { reason?: DiscardReason; observation?: string },
   ) => Promise<void>
+  correcting: boolean
+  correctionError?: string
+  uncertainCorrection?: CorrectionIntent
+  onCorrect: (target: DecisionTarget, reason: string) => Promise<void>
+  onRetryCorrection: () => void
   deciding: boolean
   decideError?: string
   /** Decisión de esta incidencia cuyo resultado se desconoce. */
@@ -70,6 +77,11 @@ export function EvidencePanel({
   onRetryEvent,
   onDecide,
   deciding,
+  correcting,
+  correctionError,
+  uncertainCorrection,
+  onCorrect,
+  onRetryCorrection,
   decideError,
   uncertainIntent,
   onRetryUncertain,
@@ -80,6 +92,10 @@ export function EvidencePanel({
   onFilterChange,
   className,
 }: EvidencePanelProps) {
+  const [correctionTarget, setCorrectionTarget] = useState<
+    (DecisionTarget & { status: 'confirmed' | 'dismissed' }) | null
+  >(null)
+  const correctionTriggerRef = useRef<HTMLButtonElement>(null)
   const [discardOpen, setDiscardOpen] = useState(false)
   const discardTriggerRef = useRef<HTMLButtonElement>(null)
   // Incidencia y versión para las que se abrió el diálogo de confirmación.
@@ -112,7 +128,9 @@ export function EvidencePanel({
     !deciding &&
     !discardOpen &&
     !confirmOpen &&
-    !uncertainIntent
+    !uncertainIntent &&
+    !uncertainCorrection &&
+    !correcting
 
   // Tras cerrar: el botón ya se volvió a habilitar y puede recibir el foco.
   const confirmWasOpenRef = useRef(false)
@@ -161,6 +179,30 @@ export function EvidencePanel({
           Sin conexión: las decisiones requieren conexión. Reconéctate para
           confirmar o descartar.
         </p>
+      ) : null}
+      {correctionError ? (
+        <p role="alert" className="text-[13px] text-danger-600">
+          {correctionError}
+        </p>
+      ) : null}
+      {uncertainCorrection ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-lg bg-danger-50 p-3"
+        >
+          <p className="text-sm text-danger-600">
+            No se pudo confirmar el resultado de la corrección. El estado actual
+            por sí solo no identifica quién la realizó. Puedes reintentar la
+            misma operación.
+          </p>
+          <Button
+            variant="secondary"
+            disabled={correcting || !online}
+            onClick={onRetryCorrection}
+          >
+            Reintentar la misma corrección
+          </Button>
+        </div>
       ) : null}
       {decideError ? (
         <p role="alert" className="text-[13px] text-danger-600">
@@ -268,10 +310,53 @@ export function EvidencePanel({
                 Observación: {event.decision.observation}
               </p>
             ) : null}
+            <button
+              ref={correctionTriggerRef}
+              type="button"
+              className="h-11 self-start rounded-xl bg-neutral-50 px-5 text-sm font-semibold text-neutral-700 outline-none hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50"
+              disabled={
+                !online ||
+                correcting ||
+                deciding ||
+                Boolean(uncertainCorrection)
+              }
+              onClick={() =>
+                setCorrectionTarget({
+                  eventId: event.id,
+                  version: event.version,
+                  status:
+                    event.review_status === 'confirmed'
+                      ? 'confirmed'
+                      : 'dismissed',
+                })
+              }
+            >
+              Corregir decisión
+            </button>
           </div>
         )}
       </div>
 
+      {correctionTarget ? (
+        <CorrectionDialog
+          target={correctionTarget}
+          status={correctionTarget.status}
+          stale={
+            event.id !== correctionTarget.eventId ||
+            event.version !== correctionTarget.version ||
+            event.review_status !== correctionTarget.status
+          }
+          processing={correcting}
+          online={online}
+          onClose={() => {
+            setCorrectionTarget(null)
+            correctionTriggerRef.current?.focus()
+          }}
+          onConfirm={(target, reason) => {
+            void onCorrect(target, reason).then(() => setCorrectionTarget(null))
+          }}
+        />
+      ) : null}
       {discardOpen ? (
         <DiscardDialog
           eventLabel={`${describeEventType(event.type)} · ${event.business.name}`}

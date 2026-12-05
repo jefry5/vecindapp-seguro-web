@@ -7,11 +7,21 @@ import {
 } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useOperatorSession } from '@/shared/context/OperatorSessionContext'
-import { ApiError, describeApiError } from '@/shared/api/httpClient'
+import {
+  ApiError,
+  describeApiError,
+  getSessionRevision,
+} from '@/shared/api/httpClient'
+import {
+  canCorrect,
+  createCorrectionIntent,
+  type CorrectionIntent,
+} from './correctionIntents'
 import { ContextPanel } from './components/ContextPanel'
 import { EvidencePanel } from './components/EvidencePanel'
 import { StatusFilterDropdown } from './components/StatusFilterDropdown'
 import {
+  correctDecision,
   decide,
   getEvent,
   getEvidenceAccess,
@@ -81,6 +91,23 @@ export function CentroOperativoScreen() {
   const { account, online, onSessionExpired } = useOperatorSession()
   const accountId = account?.id
 
+  const [queueRefreshToken, setQueueRefreshToken] = useState(0)
+  const dataGeneration = useRef(0)
+  const detailGeneration = useRef(0)
+  const correctionLock = useRef(false)
+  const queueRetryLock = useRef(false)
+  const mounted = useRef(true)
+  const [correcting, setCorrecting] = useState(false)
+  const [correctionError, setCorrectionError] = useState<string>()
+  const [uncertainCorrections, setUncertainCorrections] = useState<
+    CorrectionIntent[]
+  >([])
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const [events, setEvents] = useState<EventSummary[]>([])
   const [queueLoading, setQueueLoading] = useState(true)
   const [queueError, setQueueError] = useState<string>()
@@ -137,6 +164,7 @@ export function CentroOperativoScreen() {
     setEvidence(null)
     setEvidenceError(undefined)
     setDecideError(undefined)
+    setCorrectionError(undefined)
     setDecisionNotice(undefined)
   }
 
@@ -154,6 +182,7 @@ export function CentroOperativoScreen() {
   const selectedEventIdRef = useRef(eventId)
   useLayoutEffect(() => {
     selectedEventIdRef.current = eventId
+    detailGeneration.current += 1
   }, [eventId])
 
   // Decisión en curso (una a la vez). El ref bloquea varios envíos en el
@@ -229,10 +258,10 @@ export function CentroOperativoScreen() {
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
+    const generation = dataGeneration.current
     void Promise.resolve().then(() => {
       if (cancelled) return
       setQueueLoading(true)
-      setQueueError(undefined)
     })
 
     async function loadAllPages() {
@@ -245,20 +274,23 @@ export function CentroOperativoScreen() {
           { ...listRequest(filter), cursor },
           controller.signal,
         )
+        if (cancelled || generation !== dataGeneration.current) return
         combined = mergeEventPage(combined, result.items)
         if (firstSummary === undefined) firstSummary = result.summary
         cursor = result.next_cursor ?? undefined
         hasMore = cursor !== undefined
       }
-      if (cancelled) return
+      if (cancelled || generation !== dataGeneration.current) return
       setEvents(combined)
       setSummary(firstSummary)
+      setQueueError(undefined)
     }
 
     loadAllPages()
       .catch((error: unknown) => {
         if (
           cancelled ||
+          generation !== dataGeneration.current ||
           (error instanceof DOMException && error.name === 'AbortError')
         )
           return
@@ -269,14 +301,17 @@ export function CentroOperativoScreen() {
         setQueueError(describeApiError(error))
       })
       .finally(() => {
-        if (!cancelled) setQueueLoading(false)
+        if (!cancelled) {
+          queueRetryLock.current = false
+          setQueueLoading(false)
+        }
       })
 
     return () => {
       cancelled = true
       controller.abort()
     }
-  }, [filter])
+  }, [filter, queueRefreshToken])
 
   // Centro no tiene bandeja propia: sin incidencia en la URL, va directo a la
   // más reciente del filtro elegido.
@@ -294,6 +329,8 @@ export function CentroOperativoScreen() {
   useEffect(() => {
     if (!eventId) return
     let cancelled = false
+    const generation = dataGeneration.current
+    const detailRequest = ++detailGeneration.current
     const inFlight = decisionInFlightRef.current
     if (inFlight?.eventId === eventId) inFlight.reloaded = true
     const controller = new AbortController()
@@ -305,7 +342,12 @@ export function CentroOperativoScreen() {
     })
     getEvent(eventId, controller.signal)
       .then(({ event, activity }) => {
-        if (cancelled) return
+        if (
+          cancelled ||
+          generation !== dataGeneration.current ||
+          detailRequest !== detailGeneration.current
+        )
+          return
         if (event.id !== eventId) {
           setDetailError('La respuesta no corresponde a esta incidencia.')
           return
@@ -320,6 +362,8 @@ export function CentroOperativoScreen() {
       .catch((error: unknown) => {
         if (
           cancelled ||
+          generation !== dataGeneration.current ||
+          detailRequest !== detailGeneration.current ||
           (error instanceof DOMException && error.name === 'AbortError')
         )
           return
@@ -330,7 +374,12 @@ export function CentroOperativoScreen() {
         setDetailError(describeApiError(error))
       })
       .finally(() => {
-        if (!cancelled) setDetailLoading(false)
+        if (
+          !cancelled &&
+          generation === dataGeneration.current &&
+          detailRequest === detailGeneration.current
+        )
+          setDetailLoading(false)
       })
     return () => {
       cancelled = true
@@ -576,6 +625,187 @@ export function CentroOperativoScreen() {
 
   // Más reciente primero: así "la última alerta registrada" es siempre la
   // primera que se ve, sin depender del orden de severidad que usa el servidor.
+  async function submitCorrection(intent: CorrectionIntent) {
+    if (
+      correctionLock.current ||
+      !online ||
+      intent.sessionRevision !== getSessionRevision()
+    )
+      return
+    correctionLock.current = true
+    setCorrecting(true)
+    setCorrectionError(undefined)
+    setDecisionNotice(undefined)
+    dataGeneration.current += 1
+    let detailRequest = ++detailGeneration.current
+    const current = () =>
+      mounted.current && intent.sessionRevision === getSessionRevision()
+    const selected = () =>
+      selectedEventIdRef.current === intent.eventId &&
+      detailRequest === detailGeneration.current
+    const reportError = (message: string) => {
+      if (selectedEventIdRef.current === intent.eventId)
+        setCorrectionError(message)
+      else
+        setDecisionNotice({
+          message: message + ' Incidencia: ' + intent.eventId + '.',
+          failed: true,
+        })
+    }
+    try {
+      await correctDecision(intent)
+      if (!current()) return
+      setUncertainCorrections((items) =>
+        items.filter((item) => item.eventId !== intent.eventId),
+      )
+      if (selectedEventIdRef.current === intent.eventId) {
+        detailRequest = ++detailGeneration.current
+        setDetailLoading(false)
+      }
+      setDecisionNotice({
+        message:
+          selectedEventIdRef.current === intent.eventId
+            ? 'Decisión corregida correctamente.'
+            : 'Se corrigió correctamente la decisión de la incidencia ' +
+              intent.eventId +
+              '.',
+        failed: false,
+      })
+      try {
+        const fresh = await getEvent(intent.eventId)
+        if (!current()) return
+        if (
+          fresh.event.id !== intent.eventId ||
+          fresh.event.version < intent.expectedVersion + 1
+        )
+          throw new Error('Detalle desactualizado')
+        if (selected()) {
+          setDetail(fresh.event)
+          setActivity(fresh.activity)
+          setDetailError(undefined)
+        }
+      } catch {
+        if (!current()) return
+        if (selected()) {
+          setDetail(null)
+          setDetailError(
+            'No se pudo actualizar el detalle de la incidencia. Vuelve a consultarlo.',
+          )
+        }
+        setDecisionNotice({
+          message:
+            selectedEventIdRef.current === intent.eventId
+              ? 'Decisión corregida correctamente.'
+              : 'Se corrigió la incidencia ' +
+                intent.eventId +
+                ', pero no se pudo actualizar su detalle. Vuelve a consultarla.',
+          failed: selectedEventIdRef.current !== intent.eventId,
+        })
+      }
+    } catch (error) {
+      if (!current()) return
+      if (isUncertainFailure(error)) {
+        setUncertainCorrections((items) => [
+          ...items.filter((item) => item.eventId !== intent.eventId),
+          intent,
+        ])
+        reportError(
+          'No se pudo confirmar el resultado de la corrección. Se consultará el estado; puedes reintentar la misma operación.',
+        )
+        try {
+          const fresh = await getEvent(intent.eventId)
+          if (
+            current() &&
+            selected() &&
+            fresh.event.id === intent.eventId &&
+            fresh.event.version >= intent.expectedVersion
+          ) {
+            setDetail(fresh.event)
+            setActivity(fresh.activity)
+          }
+        } catch {
+          /* El resultado sigue siendo incierto. */
+        }
+      } else if (
+        error instanceof ApiError &&
+        (error.code === 'VERSION_CONFLICT' ||
+          error.code === 'TRANSITION_NOT_ALLOWED')
+      ) {
+        setUncertainCorrections((items) =>
+          items.filter((item) => item.eventId !== intent.eventId),
+        )
+        try {
+          const fresh = await getEvent(intent.eventId)
+          if (!current()) return
+          if (selected() && fresh.event.id === intent.eventId) {
+            setDetail(fresh.event)
+            setActivity(fresh.activity)
+          }
+          reportError(
+            'La incidencia cambió. Revisa la información actual antes de iniciar otra corrección.',
+          )
+        } catch {
+          if (!current()) return
+          if (selected()) {
+            setDetail(null)
+            setDetailError(
+              'La incidencia cambió y no se pudo actualizar. Vuelve a consultar antes de continuar.',
+            )
+          }
+          reportError(
+            'La incidencia cambió y no se pudo actualizar. Vuelve a consultar antes de continuar.',
+          )
+        }
+      } else if (
+        error instanceof ApiError &&
+        error.code === 'IDEMPOTENCY_CONFLICT'
+      ) {
+        setUncertainCorrections((items) => [
+          ...items.filter((item) => item.eventId !== intent.eventId),
+          intent,
+        ])
+        reportError(
+          'Conflicto de idempotencia: la solicitud podría seguir en curso. Consulta el estado y reintenta la misma operación más tarde.',
+        )
+      } else {
+        setUncertainCorrections((items) =>
+          items.filter((item) => item.eventId !== intent.eventId),
+        )
+        reportError(describeApiError(error))
+      }
+    } finally {
+      correctionLock.current = false
+      if (current()) {
+        setCorrecting(false)
+        setQueueRefreshToken((value) => value + 1)
+      }
+    }
+  }
+
+  async function handleCorrect(target: DecisionTarget, reason: string) {
+    if (
+      correctionLock.current ||
+      !online ||
+      !selectedDetail ||
+      selectedEventIdRef.current !== target.eventId ||
+      selectedDetail.id !== target.eventId ||
+      selectedDetail.version !== target.version ||
+      !canCorrect(selectedDetail) ||
+      uncertainCorrections.some((item) => item.eventId === target.eventId)
+    ) {
+      setCorrectionError(
+        'La incidencia cambió o existe una operación pendiente. Revisa su estado antes de continuar.',
+      )
+      return
+    }
+    const intent = createCorrectionIntent(
+      selectedDetail,
+      reason,
+      getSessionRevision(),
+    )
+    await submitCorrection(intent)
+  }
+
   const visibleEvents = byRecency(events)
   const basePath = '/centro'
 
@@ -598,14 +828,21 @@ export function CentroOperativoScreen() {
       ? (summary?.pending_count ?? visibleEvents.length)
       : visibleEvents.length
   const navigation = {
-    previousHref: previousEvent
-      ? `${basePath}/incidencias/${previousEvent.id}`
-      : null,
-    nextHref: nextEvent ? `${basePath}/incidencias/${nextEvent.id}` : null,
-    label:
-      currentIndex >= 0
-        ? `Alerta ${currentIndex + 1} de ${total}`
-        : 'Alerta fuera de la cola',
+    previousHref:
+      !queueError && !queueLoading && previousEvent
+        ? `${basePath}/incidencias/${previousEvent.id}`
+        : null,
+    nextHref:
+      !queueError && !queueLoading && nextEvent
+        ? `${basePath}/incidencias/${nextEvent.id}`
+        : null,
+    label: queueError
+      ? 'Listado desactualizado'
+      : queueLoading
+        ? 'Actualizando listado…'
+        : currentIndex >= 0
+          ? `Alerta ${currentIndex + 1} de ${total}`
+          : 'Alerta fuera de la cola',
   }
 
   function handleFilterChange(next: StatusFilter) {
@@ -619,6 +856,26 @@ export function CentroOperativoScreen() {
 
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
+      {queueError ? (
+        <div role="alert" className="text-sm text-danger-600">
+          <p>
+            No se pudo actualizar el listado de incidencias y sus contadores.
+          </p>
+          <button
+            type="button"
+            className="mt-2 underline disabled:opacity-50"
+            disabled={queueLoading}
+            onClick={() => {
+              if (queueRetryLock.current || queueLoading) return
+              queueRetryLock.current = true
+              setQueueLoading(true)
+              setQueueRefreshToken((value) => value + 1)
+            }}
+          >
+            Volver a consultar el listado
+          </button>
+        </div>
+      ) : null}
       {decisionNotice ? (
         <p
           role={decisionNotice.failed ? 'alert' : 'status'}
@@ -652,13 +909,9 @@ export function CentroOperativoScreen() {
         // de cambiarlo.
         <StatusFilterDropdown value={filter} onChange={handleFilterChange} />
       ) : null}
-      {!eventId && !queueLoading && queueError ? (
-        // No se pudo saber cuál es la última del filtro: sin esto, la
-        // pantalla se quedaría en "Cargando incidencia…" para siempre.
-        <p role="alert" className="text-sm text-danger-600">
-          {queueError}
-        </p>
-      ) : !eventId && !queueLoading && events.length === 0 ? (
+      {!eventId && !queueLoading && queueError ? null : !eventId &&
+        !queueLoading &&
+        events.length === 0 ? (
         <p className="text-sm text-neutral-500">
           No hay incidencias para este filtro.
         </p>
@@ -667,9 +920,16 @@ export function CentroOperativoScreen() {
           Cargando incidencia…
         </p>
       ) : detailError ? (
-        <p role="alert" className="text-sm text-danger-600">
-          {detailError}
-        </p>
+        <div role="alert" className="text-sm text-danger-600">
+          <p>{detailError}</p>
+          <button
+            type="button"
+            className="mt-2 underline"
+            onClick={() => setDetailRefreshToken((value) => value + 1)}
+          >
+            Volver a consultar
+          </button>
+        </div>
       ) : selectedDetail ? (
         <div className="flex min-w-0 flex-1 flex-col gap-4 lg:flex-row lg:items-start">
           <EvidencePanel
@@ -680,6 +940,19 @@ export function CentroOperativoScreen() {
             onRetryEvidence={() => setEvidenceRequestToken((t) => t + 1)}
             onRetryEvent={() => setDetailRefreshToken((t) => t + 1)}
             onDecide={handleDecide}
+            onCorrect={handleCorrect}
+            correcting={correcting}
+            correctionError={correctionError}
+            uncertainCorrection={uncertainCorrections.find(
+              (intent) => intent.eventId === selectedDetail.id,
+            )}
+            onRetryCorrection={() => {
+              const intent = uncertainCorrections.find(
+                (item) => item.eventId === selectedDetail.id,
+              )
+              if (intent && intent.sessionRevision === getSessionRevision())
+                void submitCorrection(intent)
+            }}
             deciding={deciding}
             decideError={decideError}
             uncertainIntent={uncertainIntents.find(
