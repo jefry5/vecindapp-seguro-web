@@ -266,10 +266,19 @@ export async function apiRequest<T>(
       signal: options.signal,
     })
   } catch (cause) {
+    if (options.signal?.aborted) {
+      throw new DOMException('Solicitud cancelada', 'AbortError')
+    }
     if (cause instanceof DOMException && cause.name === 'AbortError') {
       throw cause
     }
     throw new NetworkError('No se pudo conectar con el servidor.')
+  }
+
+  // Un proveedor puede devolver una respuesta aunque haya ignorado abort().
+  // No permitir que esa respuesta invalide la sesión ni llegue al consumidor.
+  if (options.signal?.aborted) {
+    throw new DOMException('Solicitud cancelada', 'AbortError')
   }
 
   if (response.status === 204) {
@@ -292,6 +301,9 @@ export async function apiRequest<T>(
   }
 
   const data: unknown = await response.json().catch(() => null)
+  if (options.signal?.aborted) {
+    throw new DOMException('Solicitud cancelada', 'AbortError')
+  }
 
   if (!response.ok) {
     if (isErrorBody(data)) {

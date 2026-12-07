@@ -75,6 +75,84 @@ after(async () => {
   await server?.close()
 })
 
+test('HTTP: 401 cancelado ignorado por fetch no invalida sesión temporal ni persistente', async () => {
+  for (const remember of [false, true]) {
+    http.setSessionToken('fake-cancelled', remember)
+    const controller = new AbortController()
+    let finish
+    globalThis.fetch = () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    const request = http.apiRequest('/api/v1/me', { signal: controller.signal })
+    controller.abort()
+    finish(response(401, { code: 'UNAUTHORIZED', message: 'expired' }))
+    await assert.rejects(request, { name: 'AbortError' })
+    assert.equal(http.hasSessionToken(), true)
+    http.clearSessionToken()
+  }
+})
+
+test('HTTP: respuesta exitosa cancelada se descarta incluso durante lectura del cuerpo', async () => {
+  http.setSessionToken('fake-success')
+  const controller = new AbortController()
+  let finish
+  globalThis.fetch = async () => ({
+    status: 200,
+    ok: true,
+    json: () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  })
+  const request = http.apiRequest('/api/v1/me', { signal: controller.signal })
+  while (!finish) await new Promise((resolve) => setImmediate(resolve))
+  controller.abort()
+  finish({ ok: true })
+  await assert.rejects(request, { name: 'AbortError' })
+  assert.equal(http.hasSessionToken(), true)
+  http.clearSessionToken()
+})
+
+test('HTTP: cancelada y 401 vigente coexisten; 401 vigente invalida sesión', async () => {
+  http.setSessionToken('fake-concurrent')
+  const controller = new AbortController()
+  let finish
+  globalThis.fetch = () =>
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  const cancelled = http.apiRequest('/api/v1/me', { signal: controller.signal })
+  controller.abort()
+  finish(response(401, { code: 'UNAUTHORIZED', message: 'expired' }))
+  await assert.rejects(cancelled, { name: 'AbortError' })
+  assert.equal(http.hasSessionToken(), true)
+  globalThis.fetch = async () =>
+    response(401, { code: 'UNAUTHORIZED', message: 'expired' })
+  await assert.rejects(http.apiRequest('/api/v1/me'), { status: 401 })
+  assert.equal(http.hasSessionToken(), false)
+})
+
+test('HTTP: señal ya cancelada, 403 y 5xx conservan la sesión', async () => {
+  http.setSessionToken('fake-status')
+  const controller = new AbortController()
+  controller.abort()
+  globalThis.fetch = async () => response(200, { ok: true })
+  await assert.rejects(
+    http.apiRequest('/api/v1/me', { signal: controller.signal }),
+    { name: 'AbortError' },
+  )
+  for (const status of [403, 503]) {
+    globalThis.fetch = async () =>
+      response(status, { code: 'ERROR', message: 'error' })
+    await assert.rejects(http.apiRequest('/api/v1/me'), { status })
+    assert.equal(http.hasSessionToken(), true)
+  }
+  globalThis.fetch = async () => response(200, { ok: true })
+  assert.deepEqual(await http.apiRequest('/api/v1/me'), { ok: true })
+  http.clearSessionToken()
+})
+
 test('login temporal y persistente envían remember y guardan el token elegido', async () => {
   for (const remember of [false, true]) {
     globalThis.fetch = async (_url, options) => {

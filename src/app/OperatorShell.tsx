@@ -55,6 +55,7 @@ function OperatorSession() {
   const notices = useNotices(
     Boolean(hasToken && account && preferences),
     online,
+    account?.id ?? null,
   )
 
   const handleSessionExpired = useCallback(() => {

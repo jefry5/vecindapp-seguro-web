@@ -1,8 +1,15 @@
 ﻿import { useCallback, useEffect, useRef, useState } from 'react'
 import { NoticesManager, type NoticesState } from './noticesManager'
 import type { Notice } from './types'
+import { IncidentDetector, type DetectorStatus } from './incidentDetector'
 
-export function useNotices(enabled: boolean, online: boolean) {
+export function useNotices(
+  enabled: boolean,
+  online: boolean,
+  accountId: string | null,
+) {
+  const [detectorStatus, setDetectorStatus] =
+    useState<DetectorStatus>('starting')
   const [state, setState] = useState<NoticesState>({
     items: [],
     cursor: null,
@@ -21,21 +28,33 @@ export function useNotices(enabled: boolean, online: boolean) {
     paginationBroken: false,
   })
   const manager = useRef<NoticesManager | null>(null)
+  const detector = useRef<IncidentDetector | null>(null)
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !accountId) return
     const instance = new NoticesManager(setState)
+    const incidentDetector = new IncidentDetector(accountId, setDetectorStatus)
     manager.current = instance
+    detector.current = incidentDetector
     void instance.refresh(false)
-    const timer = window.setInterval(() => void instance.refresh(), 30_000)
+    void incidentDetector.refresh()
+    const timer = window.setInterval(() => {
+      void instance.refresh()
+      void incidentDetector.refresh()
+    }, 30_000)
     return () => {
       window.clearInterval(timer)
       instance.dispose()
+      incidentDetector.dispose()
+      if (detector.current === incidentDetector) detector.current = null
       if (manager.current === instance) manager.current = null
     }
-  }, [enabled])
+  }, [enabled, accountId])
   const previousOnline = useRef(online)
   useEffect(() => {
-    if (online && !previousOnline.current) void manager.current?.refresh()
+    if (online && !previousOnline.current) {
+      void manager.current?.refresh()
+      void detector.current?.refresh()
+    }
     previousOnline.current = online
   }, [online])
   const open = useCallback(() => {
@@ -62,6 +81,7 @@ export function useNotices(enabled: boolean, online: boolean) {
   )
   return {
     ...state,
+    detectorStatus,
     open,
     close,
     loadMore,
