@@ -29,6 +29,8 @@ import { TopBar } from './TopBar'
 import { OperatorSessionContext } from '@/shared/context/OperatorSessionContext'
 import { PreferencesCoordinator } from './preferencesCoordinator'
 import { IncidentAudio, type AudioMessage } from './incidentAudio'
+import { IncidentPresence } from './incidentPresence'
+import { IncidentNotifications } from './incidentNotifications'
 
 type DialogKind = 'cuenta' | 'avisos' | 'preferencias' | null
 
@@ -59,12 +61,90 @@ function OperatorSession() {
   const [syncUnavailable, setSyncUnavailable] = useState(false)
   const audio = useRef<IncidentAudio | null>(null)
   const coordinator = useRef<PreferencesCoordinator | null>(null)
+  const presence = useRef<IncidentPresence | null>(null)
+  const notifications = useRef<IncidentNotifications | null>(null)
+  const dialogRef = useRef(dialog)
   const preferencesRef = useRef(preferences)
   const notices = useNotices(
     Boolean(hasToken && account && preferences),
     online,
     account?.id ?? null,
   )
+  const openNotices = notices.open
+
+  useEffect(() => {
+    dialogRef.current = dialog
+  }, [dialog])
+
+  // Register before the account-validation effect; failure only disables 3C.
+  useEffect(() => {
+    let instance: IncidentPresence | null = null
+    try {
+      instance = new IncidentPresence()
+      presence.current = instance
+    } catch {
+      /* Unsupported browser. */
+    }
+    return () => {
+      notifications.current?.dispose()
+      notifications.current = null
+      instance?.dispose()
+      if (presence.current === instance) presence.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const instance = presence.current
+    if (!account || !instance) return
+    let cancelled = false
+    const revision = getSessionRevision()
+    void instance.join(account.id).catch(() => false)
+    if (!globalThis.crypto?.subtle)
+      return () => {
+        cancelled = true
+      }
+    void crypto.subtle
+      .digest('SHA-256', new TextEncoder().encode(account.id))
+      .then((digest) => {
+        if (
+          cancelled ||
+          presence.current !== instance ||
+          revision !== getSessionRevision()
+        )
+          return
+        const tag = Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join('')
+        const consumer = new IncidentNotifications(
+          account.id,
+          revision,
+          instance,
+          tag,
+          () => {
+            if (dialogRef.current === 'avisos') return
+            if (
+              dialogRef.current ||
+              document.querySelector('[role="dialog"], dialog[open]') ||
+              window.location.pathname === '/centro' ||
+              window.location.pathname.startsWith('/centro/') ||
+              document.activeElement?.matches(
+                'input, textarea, select, [contenteditable="true"]',
+              )
+            )
+              return
+            openNotices()
+            setDialog('avisos')
+          },
+        )
+        notifications.current = consumer
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+      notifications.current?.dispose()
+      notifications.current = null
+    }
+  }, [account, openNotices])
 
   const handleSessionExpired = useCallback(() => {
     // El cliente ya invalidó la sesión asociada al 401. Una respuesta tardía
@@ -172,6 +252,10 @@ function OperatorSession() {
     // logout() olvida el token local aunque la revocación falle; en ambos
     // casos se vuelve al acceso.
     let notice: string | undefined
+    notifications.current?.dispose()
+    notifications.current = null
+    presence.current?.dispose()
+    presence.current = null
     audio.current?.dispose()
     coordinator.current?.dispose()
     audio.current = null
@@ -335,6 +419,10 @@ function OperatorSession() {
             await coordinator.current.save(intent)
           }}
           onTestSound={() => audio.current?.test()}
+          onTestNotification={() =>
+            notifications.current?.test() ??
+            'Las notificaciones no están disponibles en este momento.'
+          }
           audioMessage={audioMessage}
           syncUnavailable={syncUnavailable}
         />
