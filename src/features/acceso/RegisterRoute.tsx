@@ -78,7 +78,7 @@ export function RegisterRoute() {
         return
       }
       // OperatorShell confirma la sesión y el rol con AUTH-ME.
-      void navigate('/centro', { replace: true })
+      void navigate('/tablero', { replace: true })
     } catch (error) {
       setNotice(describeRegistrationError(error))
     } finally {

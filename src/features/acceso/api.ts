@@ -1,8 +1,4 @@
-import {
-  apiRequest,
-  clearSessionToken,
-  setSessionToken,
-} from '@/shared/api/httpClient'
+import { apiRequest, startSessionReplacement } from '@/shared/api/httpClient'
 import { isAccount, type Account } from '@/shared/api/types'
 
 // Módulo 1 (acceso) contra la API FastAPI real: AUTH-INVITE
@@ -16,7 +12,11 @@ export async function validateInvitation(
 ): Promise<{ invitationToken: string }> {
   const data = await apiRequest<{ invitation_token: unknown; status: unknown }>(
     '/api/v1/invitations/validate',
-    { method: 'POST', body: { invitation_code: invitationCode } },
+    {
+      method: 'POST',
+      body: { invitation_code: invitationCode },
+      anonymous: true,
+    },
   )
   if (
     typeof data.invitation_token !== 'string' ||
@@ -47,8 +47,7 @@ export type RegisterAuthorityPayload = {
 export async function registerAuthority(
   payload: RegisterAuthorityPayload,
 ): Promise<{ account: Account }> {
-  // Un alta nunca viaja con el token de una sesión anterior.
-  clearSessionToken()
+  const installSession = startSessionReplacement()
   // Solo los campos de RegisterAuthorityIn: el backend rechaza el resto (422).
   const data = await apiRequest<{
     account: unknown
@@ -56,6 +55,7 @@ export async function registerAuthority(
     next_action: unknown
   }>('/api/v1/accounts/authority', {
     method: 'POST',
+    anonymous: true,
     body: {
       invitation_token: payload.invitationToken,
       name: payload.name,
@@ -75,7 +75,11 @@ export async function registerAuthority(
       'Respuesta de AUTH-REGISTER-AUTHORITY no coincide con el contrato.',
     )
   }
-  setSessionToken(data.session)
+  if (!installSession(data.session, false)) {
+    throw new Error(
+      'La sesión cambió durante el registro. Inicia sesión nuevamente.',
+    )
+  }
   return { account: data.account }
 }
 
@@ -84,12 +88,15 @@ export async function login(
   password: string,
   remember?: boolean,
 ): Promise<{ account: Account }> {
-  // Un login nuevo nunca viaja con el token de una sesión anterior, y un
-  // 401 aquí (credenciales incorrectas) no tiene sesión que invalidar.
-  clearSessionToken()
+  // El intento es anónimo y no destruye una sesión válida si falla.
+  const installSession = startSessionReplacement()
   const data = await apiRequest<{ account: unknown; session: unknown }>(
     '/api/v1/access/sessions',
-    { method: 'POST', body: { email, password, remember: remember ?? false } },
+    {
+      method: 'POST',
+      body: { email, password, remember: remember ?? false },
+      anonymous: true,
+    },
   )
   if (!isAccount(data.account)) {
     throw new Error('Respuesta de AUTH-LOGIN no coincide con el contrato.')
@@ -98,7 +105,9 @@ export async function login(
     throw new Error('Respuesta de AUTH-LOGIN no coincide con el contrato.')
   }
   // El token se queda en el cliente HTTP; la pantalla solo recibe la cuenta.
-  setSessionToken(data.session)
+  if (!installSession(data.session, remember ?? false)) {
+    throw new Error('La sesión cambió durante el acceso. Intenta nuevamente.')
+  }
   return { account: data.account }
 }
 

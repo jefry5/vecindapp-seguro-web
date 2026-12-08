@@ -54,11 +54,45 @@ Instaladas en octubre de 2026 (rangos en `package.json`, versiones exactas en
   lo exige como Bearer en las rutas protegidas; no emite cookies. La web se
   adapta a ese contrato sin cambiar el backend. Las peticiones salen con
   `credentials: 'omit'`.
-- **Almacenamiento: solo en memoria.** El token vive en una variable de
-  `src/shared/api/httpClient.ts`, el único sitio que lo lee. No se usa
-  `localStorage`, `sessionStorage` ni cookies JavaScript, y nunca se
-  escribe en consola, URLs ni mensajes de error. Solo se envía a
-  `VITE_API_BASE_URL`.
+- **Almacenamiento y recuperación.** Para conservar la sesión tras F5 se
+  guarda el token en memoria y en `sessionStorage`; si se marca «Recordar
+  sesión» se usa `localStorage` y una copia de referencia en `sessionStorage`
+  para detectar una sustitución antes de recibir el evento. Ambas copias son
+  accesibles a JavaScript. El registro usa `sessionStorage`.
+  Las pestañas que conservaron la política anterior sin esa copia solicitan
+  un nuevo inicio de sesión por seguridad.
+  Si coexisten ambas sesiones, prevalece la política de la pestaña; tras
+  cerrar se bloquea la recuperación automática hasta un nuevo acceso. En un
+  cambio confirmado se intenta limpiar la copia persistente anterior sin
+  revocar otras sesiones del servidor. No se
+  guardan contraseñas, correo ni datos de cuenta. El token no se registra ni
+  se pone en URLs o errores; solo se envía a `VITE_API_BASE_URL`.
+- **Riesgo aceptado.** Ambos almacenes son accesibles a JavaScript y un XSS
+  puede extraer el token; `localStorage` amplía el tiempo de exposición. No
+  ofrecen las garantías HttpOnly. Se minimizan los datos guardados, se valida
+  la ruta de las peticiones y se evita insertar HTML no confiable. Estas
+  medidas no eliminan el riesgo; conviene revisar scripts, dependencias y CSP.
+- **Validación y límites.** Al restaurar se consulta AUTH-ME antes de montar
+  las rutas privadas. El backend decide vigencia y revocación; no se fija un
+  vencimiento local. Algunos navegadores restauran pestañas y `sessionStorage`.
+  Si el almacenamiento falla, se informa y se usa solo memoria. El cierre
+  local no garantiza revocación en el servidor si falla la conexión.
+- **Sustitución y pestañas.** Hay una sesión persistente por origen y perfil
+  del navegador. Un login persistente válido sustituye el token anterior; un
+  login fallido conserva la sesión previa.
+  Una pestaña que usa una sesión persistente que cambia o se elimina vuelve
+  al acceso, sin adoptar automáticamente otra cuenta. Las pestañas con sesión
+  temporal independiente no se cierran. La marca de bloqueo no contiene
+  tokens; si no puede escribirse o eliminarse una copia, se informa que la
+  recuperación posterior no puede garantizarse. El navegador puede borrar
+  o restaurar su almacenamiento y no hay garantía cuando este está bloqueado.
+  La pestaña que inicia el nuevo acceso lo recupera después de recargar. Los
+  intentos obsoletos y cambios detectados durante el acceso no sobrescriben
+  la sesión más reciente; en ese caso puede quedar solo en memoria y se
+  informa. `localStorage` no permite una comparación y escritura atómicas
+  entre pestañas, por lo que no garantiza un orden absoluto de accesos
+  simultáneos. El backend valida y revoca cada sesión; no se revocan sesiones
+  de otros navegadores o dispositivos.
 - **Ciclo de vida.** Un 401 en una petición autenticada borra el token y
   la pantalla vuelve a `/iniciar-sesion` (`onSessionExpired`). Un 403 no
   cierra la sesión. El logout (`DELETE /api/v1/access/sessions/current`)
@@ -66,8 +100,6 @@ Instaladas en octubre de 2026 (rangos en `package.json`, versiones exactas en
 - **Rol.** La web es para cuentas `autoridad`: si inicia sesión otro rol,
   se revoca la sesión y se muestra un aviso. Es una guarda de navegación;
   la autorización real la hace el backend.
-- **Pendiente: persistencia tras recargar.** Con el token en memoria, F5
-  o una pestaña nueva obligan a iniciar sesión otra vez.
 - **Evolución prevista: cookie HttpOnly.** Coordinada con el backend
   (`Set-Cookie` HttpOnly/Secure/SameSite y protección CSRF), quitaría el
   token del alcance de JavaScript y resolvería la recarga. Requiere cambios
@@ -82,8 +114,8 @@ Instaladas en octubre de 2026 (rangos en `package.json`, versiones exactas en
   invitación (vigencia, usos, correo o dominio permitido) y fija el rol
   `autoridad`, la institución y las regiones; el cliente no envía ninguno.
 - **El registro abre sesión.** El backend responde `account`, `session` y
-  `next_action`. La web guarda `session` en el mismo almacén en memoria
-  que el login y navega a `/centro`, donde `OperatorShell` confirma sesión
+  `next_action`. La web guarda `session` en memoria y `sessionStorage`
+  y navega a `/tablero`, donde `OperatorShell` confirma sesión
   y rol con `GET /api/v1/me`.
 - **Teléfono obligatorio.** `RegisterAuthorityIn` lo exige (1-32
   caracteres), así que el formulario lo pide aunque Figma no lo dibuje.
@@ -143,7 +175,8 @@ Instaladas en octubre de 2026 (rangos en `package.json`, versiones exactas en
 - **Lint de accesibilidad.** `eslint-plugin-jsx-a11y` 6.10.2 no admite
   ESLint 10. Se añadirá cuando publique compatibilidad. Mientras tanto, la
   accesibilidad se revisa manualmente (skill `revisar-calidad`).
-- **Pruebas.** No hay framework de pruebas. Se incorporará (previsiblemente
+- **Pruebas.** `node --test tests/session.test.mjs` comprueba sesiones con
+  respuestas simuladas. No hay framework de pruebas de componentes. Se incorporará (previsiblemente
   Vitest + Testing Library) cuando existan comportamientos reales que verificar.
 - **CI.** No hay integración continua configurada.
 - **Favicon y metadatos de marca.** Se eliminaron los del generador; se

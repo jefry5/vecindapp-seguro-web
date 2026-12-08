@@ -1,15 +1,24 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useOperatorSession } from '@/shared/context/OperatorSessionContext'
 import { Dialog } from '@/shared/components/Dialog'
 import { Button } from '@/shared/components/Button'
 import { ApiError, describeApiError } from '@/shared/api/httpClient'
-import { updatePreferences } from '@/shared/api/session'
 import type { Preferences } from '@/shared/api/types'
+
+function notificationPermission(): NotificationPermission | 'unsupported' {
+  return typeof Notification === 'undefined' || !window.isSecureContext
+    ? 'unsupported'
+    : Notification.permission
+}
 
 type PreferenciasDialogProps = {
   preferences: Preferences
   onClose: () => void
-  onChanged: (preferences: Preferences) => void
+  onSave: (intent: Partial<Preferences>) => Promise<void>
+  onTestSound: () => Promise<void> | undefined
+  onTestNotification: () => string
+  audioMessage: 'blocked' | 'error' | 'busy' | null
+  syncUnavailable: boolean
 }
 
 // Figma: 556:2060 "Preferencias" y 556:2076 "Permiso de notificaciones"
@@ -18,7 +27,11 @@ type PreferenciasDialogProps = {
 export function PreferenciasDialog({
   preferences,
   onClose,
-  onChanged,
+  onSave,
+  onTestSound,
+  onTestNotification,
+  audioMessage,
+  syncUnavailable,
 }: PreferenciasDialogProps) {
   const [requestingPermission, setRequestingPermission] = useState(false)
 
@@ -35,7 +48,11 @@ export function PreferenciasDialog({
     <PreferenciasView
       preferences={preferences}
       onClose={onClose}
-      onChanged={onChanged}
+      onSave={onSave}
+      onTestSound={onTestSound}
+      onTestNotification={onTestNotification}
+      audioMessage={audioMessage}
+      syncUnavailable={syncUnavailable}
       onRequestPermission={() => setRequestingPermission(true)}
     />
   )
@@ -44,35 +61,52 @@ export function PreferenciasDialog({
 function PreferenciasView({
   preferences,
   onClose,
-  onChanged,
+  onSave,
+  onTestSound,
+  onTestNotification,
+  audioMessage,
+  syncUnavailable,
   onRequestPermission,
 }: {
   preferences: Preferences
   onClose: () => void
-  onChanged: (preferences: Preferences) => void
+  onSave: (intent: Partial<Preferences>) => Promise<void>
+  onTestSound: () => Promise<void> | undefined
+  onTestNotification: () => string
+  audioMessage: 'blocked' | 'error' | 'busy' | null
+  syncUnavailable: boolean
   onRequestPermission: () => void
 }) {
   const { onSessionExpired } = useOperatorSession()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
-  const permission =
-    typeof Notification !== 'undefined' ? Notification.permission : 'denied'
+  const [permission, setPermission] = useState(notificationPermission)
+  const [notificationMessage, setNotificationMessage] = useState('')
+  useEffect(() => {
+    const refresh = () => setPermission(notificationPermission())
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
 
   async function toggleSound() {
     setSaving(true)
     setError(undefined)
     try {
-      const next = await updatePreferences({
-        ...preferences,
-        sound: !preferences.sound,
-      })
-      onChanged(next)
+      await onSave({ sound: !preferences.sound })
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onSessionExpired()
         return
       }
-      setError(describeApiError(err))
+      setError(
+        err instanceof Error && !(err instanceof ApiError)
+          ? err.message
+          : describeApiError(err),
+      )
     } finally {
       setSaving(false)
     }
@@ -85,11 +119,35 @@ function PreferenciasView({
       </p>
       <p className="text-sm font-semibold text-neutral-900">
         {permission === 'granted'
-          ? 'Activado'
+          ? 'Permiso concedido'
           : permission === 'denied'
             ? 'Bloqueado por el navegador'
-            : 'Sin activar'}
+            : permission === 'unsupported'
+              ? 'Notificaciones no disponibles en este entorno'
+              : 'Sin activar'}
       </p>
+      <p className="text-xs text-neutral-500">
+        Recibe avisos cuando VecindApp esté abierta, pero no visible. No se
+        reciben nuevas notificaciones cuando VecindApp está cerrada.
+      </p>
+      {permission === 'denied' ? (
+        <p className="text-xs text-neutral-500">
+          Cambia el permiso en la configuración del sitio en tu navegador.
+        </p>
+      ) : null}
+      {permission === 'granted' ? (
+        <Button
+          variant="secondary"
+          onClick={() => setNotificationMessage(onTestNotification())}
+        >
+          Probar notificación
+        </Button>
+      ) : null}
+      {notificationMessage ? (
+        <p role="status" className="text-xs text-neutral-500">
+          {notificationMessage}
+        </p>
+      ) : null}
       {permission === 'default' ? (
         <>
           <Button onClick={onRequestPermission}>
@@ -106,15 +164,30 @@ function PreferenciasView({
         onClick={() => void toggleSound()}
       >
         {preferences.sound
-          ? 'Desactivar sonido para urgentes'
-          : 'Activar sonido para urgentes'}
+          ? 'Desactivar sonido para incidencias'
+          : 'Activar sonido para incidencias'}
       </Button>
       <p className="text-xs text-neutral-500">
-        Un sonido por urgente. Los avisos visuales permanecen.
+        Reproduce un sonido breve cuando se detectan nuevas incidencias.
       </p>
-      <p className="text-sm text-neutral-900">
-        Fuera de la web: aviso discreto, sin detalles del caso.
-      </p>
+      <Button variant="secondary" onClick={() => void onTestSound()}>
+        Probar sonido
+      </Button>
+      {audioMessage ? (
+        <p role="status" className="text-xs text-neutral-500">
+          {audioMessage === 'blocked'
+            ? 'El navegador no permitió reproducir el sonido. Selecciona “Probar sonido” para intentarlo de nuevo.'
+            : audioMessage === 'busy'
+              ? 'Hay un sonido en curso. Inténtalo de nuevo en un momento.'
+              : 'No se pudo reproducir el sonido. Vuelve a intentarlo.'}
+        </p>
+      ) : null}
+      {syncUnavailable ? (
+        <p role="status" className="text-xs text-neutral-500">
+          La sincronización inmediata de preferencias entre pestañas no está
+          disponible.
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="text-[13px] text-danger-600">
           {error}
@@ -148,7 +221,7 @@ function NotificationPermissionView({
   return (
     <Dialog title="Permitir avisos del navegador" onClose={onClose}>
       <p className="text-sm text-neutral-900">
-        Recibe avisos de tu región en otras pestañas.
+        Recibe avisos cuando VecindApp esté abierta, pero no visible.
       </p>
       <p className="text-sm text-neutral-900">
         Puedes continuar sin activar los avisos.

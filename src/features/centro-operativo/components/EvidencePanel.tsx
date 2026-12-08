@@ -1,4 +1,4 @@
-import {
+﻿import {
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,16 +9,23 @@ import { Link } from 'react-router'
 import { describeEventType } from '@/shared/eventCatalog'
 import { Dialog } from '@/shared/components/Dialog'
 import { Button } from '@/shared/components/Button'
+import {
+  ArrowRightIcon,
+  CheckCircleIcon,
+  XCircleIcon,
+} from '@/shared/components/icons'
+import { CorrectionDialog } from './CorrectionDialog'
+import type { CorrectionIntent } from '../correctionIntents'
 import type { DecisionIntent } from '../decisionIntents'
 import {
   DISCARD_REASONS,
-  caseStatusInk,
-  describeCaseStatus,
   describeDiscardReason,
   formatDateTime,
   type DiscardReason,
+  type StatusFilter,
 } from '../eventCatalog'
 import type { DecisionTarget, EventDetail, EvidenceAccess } from '../types'
+import { StatusFilterDropdown } from './StatusFilterDropdown'
 
 type EvidencePanelProps = {
   event: EventDetail
@@ -33,6 +40,11 @@ type EvidencePanelProps = {
     target: DecisionTarget,
     extra?: { reason?: DiscardReason; observation?: string },
   ) => Promise<void>
+  correcting: boolean
+  correctionError?: string
+  uncertainCorrection?: CorrectionIntent
+  onCorrect: (target: DecisionTarget, reason: string) => Promise<void>
+  onRetryCorrection: () => void
   deciding: boolean
   decideError?: string
   /** Decisión de esta incidencia cuyo resultado se desconoce. */
@@ -41,8 +53,17 @@ type EvidencePanelProps = {
   /** Solo consulta el estado: nunca libera la incidencia para otra decisión. */
   onCheckUncertain: () => void
   online: boolean
-  /** "/centro" o "/historial" según de dónde se entró al detalle. */
-  backHref: string
+  /** Flechas a la pendiente anterior/siguiente: Centro no tiene bandeja a la
+   * que volver, así que la navegación vive aquí, junto al video. */
+  navigation: {
+    previousHref: string | null
+    nextHref: string | null
+    label: string
+  }
+  /** Filtro de tipo de alerta: vive aquí, junto a las flechas que recorren
+   * ese mismo conjunto (antes estaba suelto arriba de la pantalla). */
+  filter: StatusFilter
+  onFilterChange: (next: StatusFilter) => void
   className?: string
 }
 
@@ -56,14 +77,25 @@ export function EvidencePanel({
   onRetryEvent,
   onDecide,
   deciding,
+  correcting,
+  correctionError,
+  uncertainCorrection,
+  onCorrect,
+  onRetryCorrection,
   decideError,
   uncertainIntent,
   onRetryUncertain,
   onCheckUncertain,
   online,
-  backHref,
+  navigation,
+  filter,
+  onFilterChange,
   className,
 }: EvidencePanelProps) {
+  const [correctionTarget, setCorrectionTarget] = useState<
+    (DecisionTarget & { status: 'confirmed' | 'dismissed' }) | null
+  >(null)
+  const correctionTriggerRef = useRef<HTMLButtonElement>(null)
   const [discardOpen, setDiscardOpen] = useState(false)
   const discardTriggerRef = useRef<HTMLButtonElement>(null)
   // Incidencia y versión para las que se abrió el diálogo de confirmación.
@@ -96,7 +128,9 @@ export function EvidencePanel({
     !deciding &&
     !discardOpen &&
     !confirmOpen &&
-    !uncertainIntent
+    !uncertainIntent &&
+    !uncertainCorrection &&
+    !correcting
 
   // Tras cerrar: el botón ya se volvió a habilitar y puede recibir el foco.
   const confirmWasOpenRef = useRef(false)
@@ -114,35 +148,22 @@ export function EvidencePanel({
 
   return (
     <section
-      className={`flex w-full flex-1 flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-5 ${className ?? ''}`}
+      className={`flex w-full flex-1 flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-5 shadow-sm ${className ?? ''}`}
       aria-label="Evidencia e incidencia"
     >
-      <Link
-        to={backHref}
-        className="text-sm font-semibold text-brand-700 lg:hidden"
-      >
-        ← Volver a incidencias
-      </Link>
-      <div
-        className={`flex items-center gap-3 rounded-lg p-3 ${
-          event.review_status === 'pending' && event.severity === 'high'
-            ? 'bg-danger-50'
-            : 'bg-neutral-50'
-        }`}
-      >
-        <div className="flex flex-1 flex-col gap-0.5">
-          <p
-            className={`text-xs font-semibold ${caseStatusInk(event.severity, event.review_status)}`}
-          >
-            {describeCaseStatus(event.severity, event.review_status)}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-1.5 py-1">
+          <NavArrow
+            href={navigation.previousHref}
+            label="Alerta anterior"
+            flip
+          />
+          <p className="px-1 text-center text-sm font-semibold whitespace-nowrap text-neutral-900">
+            {navigation.label}
           </p>
-          <p className="text-2xl font-semibold text-neutral-900">
-            {describeEventType(event.type)}
-          </p>
-          <p className="text-[13px] text-neutral-500">
-            {event.id} · {new Date(event.occurred_at).toLocaleString('es-PE')}
-          </p>
+          <NavArrow href={navigation.nextHref} label="Siguiente alerta" />
         </div>
+        <StatusFilterDropdown value={filter} onChange={onFilterChange} />
       </div>
 
       <EvidenceMedia
@@ -158,6 +179,30 @@ export function EvidencePanel({
           Sin conexión: las decisiones requieren conexión. Reconéctate para
           confirmar o descartar.
         </p>
+      ) : null}
+      {correctionError ? (
+        <p role="alert" className="text-[13px] text-danger-600">
+          {correctionError}
+        </p>
+      ) : null}
+      {uncertainCorrection ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-lg bg-danger-50 p-3"
+        >
+          <p className="text-sm text-danger-600">
+            No se pudo confirmar el resultado de la corrección. El estado actual
+            por sí solo no identifica quién la realizó. Puedes reintentar la
+            misma operación.
+          </p>
+          <Button
+            variant="secondary"
+            disabled={correcting || !online}
+            onClick={onRetryCorrection}
+          >
+            Reintentar la misma corrección
+          </Button>
+        </div>
       ) : null}
       {decideError ? (
         <p role="alert" className="text-[13px] text-danger-600">
@@ -184,7 +229,7 @@ export function EvidencePanel({
               type="button"
               disabled={deciding || !online}
               onClick={onCheckUncertain}
-              className="h-11 rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-900 disabled:opacity-50"
+              className="h-11 rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-900 outline-none hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-50"
             >
               Comprobar estado
             </button>
@@ -193,7 +238,7 @@ export function EvidencePanel({
               disabled={deciding || !online}
               onKeyDown={ignoreModifiedEnter}
               onClick={onRetryUncertain}
-              className="h-11 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
+              className="h-11 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white shadow-sm outline-none hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none"
             >
               Comprobar y reintentar
             </button>
@@ -207,14 +252,15 @@ export function EvidencePanel({
             <p className="text-xs font-semibold text-neutral-500">
               Decisión del caso
             </p>
-            <div className="flex justify-end gap-3">
+            <div className="flex flex-col gap-2 rounded-xl bg-neutral-50 p-2 sm:flex-row sm:justify-end">
               <button
                 ref={discardTriggerRef}
                 type="button"
                 disabled={!canDecide}
                 onClick={() => setDiscardOpen(true)}
-                className="h-11 rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-900 disabled:opacity-50"
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-900 outline-none hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-50"
               >
+                <XCircleIcon className="size-4.5 text-danger-600" />
                 Descartar
               </button>
               <button
@@ -228,15 +274,21 @@ export function EvidencePanel({
                     version: event.version,
                   })
                 }
-                className="h-11 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white shadow-sm outline-none hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none"
               >
+                <CheckCircleIcon className="size-4.5" />
                 Confirmar y avisar
               </button>
             </div>
           </>
         ) : (
           <div role="status" className="flex flex-col gap-1">
-            <p className="text-sm text-neutral-700">
+            <p className="flex items-center gap-1.5 text-sm text-neutral-700">
+              {event.review_status === 'confirmed' ? (
+                <CheckCircleIcon className="size-4 shrink-0 text-success-600" />
+              ) : (
+                <XCircleIcon className="size-4 shrink-0 text-neutral-500" />
+              )}
               {event.review_status === 'confirmed'
                 ? 'Incidencia confirmada.'
                 : 'Incidencia descartada.'}
@@ -258,13 +310,56 @@ export function EvidencePanel({
                 Observación: {event.decision.observation}
               </p>
             ) : null}
+            <button
+              ref={correctionTriggerRef}
+              type="button"
+              className="h-11 self-start rounded-xl bg-neutral-50 px-5 text-sm font-semibold text-neutral-700 outline-none hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50"
+              disabled={
+                !online ||
+                correcting ||
+                deciding ||
+                Boolean(uncertainCorrection)
+              }
+              onClick={() =>
+                setCorrectionTarget({
+                  eventId: event.id,
+                  version: event.version,
+                  status:
+                    event.review_status === 'confirmed'
+                      ? 'confirmed'
+                      : 'dismissed',
+                })
+              }
+            >
+              Corregir decisión
+            </button>
           </div>
         )}
       </div>
 
+      {correctionTarget ? (
+        <CorrectionDialog
+          target={correctionTarget}
+          status={correctionTarget.status}
+          stale={
+            event.id !== correctionTarget.eventId ||
+            event.version !== correctionTarget.version ||
+            event.review_status !== correctionTarget.status
+          }
+          processing={correcting}
+          online={online}
+          onClose={() => {
+            setCorrectionTarget(null)
+            correctionTriggerRef.current?.focus()
+          }}
+          onConfirm={(target, reason) => {
+            void onCorrect(target, reason).then(() => setCorrectionTarget(null))
+          }}
+        />
+      ) : null}
       {discardOpen ? (
         <DiscardDialog
-          eventLabel={`${describeEventType(event.type)} · ${event.id}`}
+          eventLabel={`${describeEventType(event.type)} · ${event.business.name}`}
           onCancel={closeDiscard}
           onConfirm={(reason, observation) => {
             setDiscardOpen(false)
@@ -279,7 +374,7 @@ export function EvidencePanel({
 
       {confirmTarget ? (
         <ConfirmDialog
-          eventLabel={`${describeEventType(event.type)} · ${confirmTarget.eventId}`}
+          eventLabel={`${describeEventType(event.type)} · ${event.business.name}`}
           deciding={deciding}
           online={online}
           onCancel={() => setConfirmTarget(null)}
@@ -327,7 +422,7 @@ function EvidenceMedia({
         <button
           type="button"
           onClick={onRetryEvent}
-          className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold"
+          className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           Reintentar
         </button>
@@ -343,7 +438,7 @@ function EvidenceMedia({
         <button
           type="button"
           onClick={onRetryEvidence}
-          className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold"
+          className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           Reintentar
         </button>
@@ -423,7 +518,7 @@ function EvidenceVideo({ evidence }: { evidence: EvidenceAccess }) {
               setPlayback('loading')
               setAttempt((a) => a + 1)
             }}
-            className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold"
+            className="h-11 rounded-xl border border-white/40 px-4 text-sm font-semibold outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             Reintentar
           </button>
@@ -493,6 +588,33 @@ function PlayableVideo({
     >
       Tu navegador no admite reproducción de video.
     </video>
+  )
+}
+
+function NavArrow({
+  href,
+  label,
+  flip,
+}: {
+  href: string | null
+  label: string
+  flip?: boolean
+}) {
+  const className = `flex size-7 items-center justify-center rounded-lg text-neutral-700 outline-none hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-30`
+  const icon = (
+    <ArrowRightIcon className={`size-3.5 ${flip ? 'rotate-180' : ''}`} />
+  )
+  if (!href) {
+    return (
+      <button type="button" disabled aria-label={label} className={className}>
+        {icon}
+      </button>
+    )
+  }
+  return (
+    <Link to={href} aria-label={label} title={label} className={className}>
+      {icon}
+    </Link>
   )
 }
 
@@ -577,7 +699,7 @@ function DiscardDialog({
             className={`flex min-h-13 cursor-pointer items-center gap-3 rounded-lg border p-3 ${
               reason === option.code
                 ? 'border-brand-700 bg-brand-50'
-                : 'border-neutral-200 bg-white'
+                : 'border-neutral-200 bg-white hover:border-neutral-300 hover:bg-neutral-50'
             }`}
           >
             <input
@@ -600,7 +722,7 @@ function DiscardDialog({
           type="text"
           value={observation}
           onChange={(event) => setObservation(event.target.value)}
-          className="h-[52px] w-full rounded-xl border border-neutral-200 px-4 text-[15px]"
+          className="h-[52px] w-full rounded-xl border border-neutral-200 px-4 text-[15px] hover:border-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
         />
       </label>
       <div className="flex gap-3">

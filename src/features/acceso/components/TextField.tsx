@@ -28,7 +28,9 @@ export function TextField({
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className={`h-[52px] w-full rounded-xl border px-4 text-[15px] text-neutral-900 placeholder:text-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
-          error ? 'border-danger-600' : 'border-neutral-200'
+          error
+            ? 'border-danger-600'
+            : 'border-neutral-200 hover:border-neutral-500'
         } ${className ?? ''}`}
         {...inputProps}
       />

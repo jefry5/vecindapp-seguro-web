@@ -1,17 +1,26 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/shared/components/Button'
+import {
+  AlertTriangleIcon,
+  CameraIcon,
+  RefreshIcon,
+  SearchIcon,
+} from '@/shared/components/icons'
 import { describeEventType, describeSeverity } from '@/shared/eventCatalog'
-import { caseStatusInk, describeCaseStatus } from '../eventCatalog'
+import {
+  caseStatusAccent,
+  caseStatusBadge,
+  describeCaseStatus,
+  type StatusFilter,
+} from '../eventCatalog'
 import type { EventSummary } from '../types'
-
-type QueueFilter = 'all' | 'pending' | 'history'
+import { StatusFilterDropdown } from './StatusFilterDropdown'
 
 type QueuePanelProps = {
   events: EventSummary[]
-  selectedEventId?: string
-  filter: QueueFilter
-  onFilterChange: (filter: QueueFilter) => void
+  filter: StatusFilter
+  onFilterChange: (filter: StatusFilter) => void
   onSearch: (query: string) => void
   loading: boolean
   error?: string
@@ -26,17 +35,15 @@ type QueuePanelProps = {
   /** Hay una decisión en curso: la lista no se actualiza hasta que termine. */
   refreshBlocked: boolean
   onRefresh: () => void
-  /** El servidor no filtra "decididas": se ocultan en React las pendientes. */
-  decidedOnly: boolean
-  /** "/centro" o "/historial": a dónde enlaza cada fila ("/incidencias/:id"). */
+  /** Enlace de cada fila: lleva al visor de Centro de vigilancia. */
   basePath: string
   className?: string
 }
 
-// Figma: Queue / Region (538:922 desktop, 538:18645 móvil).
+// Figma: Queue / Region (538:922 desktop, 538:18645 móvil), con triage por
+// severidad (franja de color) propio de un panel de monitoreo.
 export function QueuePanel({
   events,
-  selectedEventId,
   filter,
   onFilterChange,
   onSearch,
@@ -50,7 +57,6 @@ export function QueuePanel({
   refreshResult,
   refreshBlocked,
   onRefresh,
-  decidedOnly,
   basePath,
   className,
 }: QueuePanelProps) {
@@ -69,63 +75,54 @@ export function QueuePanel({
 
   return (
     <section
-      className={`flex w-full flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4 lg:w-80 lg:shrink-0 ${className ?? ''}`}
-      aria-label="Bandeja de incidencias"
+      className={`flex w-full flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm ${className ?? ''}`}
+      aria-label="Historial de incidencias"
     >
-      <h2 className="text-base font-semibold text-neutral-900">
-        Bandeja de incidencias
+      <h2 className="text-xs font-bold tracking-wide text-neutral-500 uppercase">
+        Historial de incidencias
       </h2>
-      <div
-        className="flex gap-1.5"
-        role="tablist"
-        aria-label="Filtro de incidencias"
-      >
-        <FilterTab
-          label="Todas"
-          active={filter === 'all'}
-          onClick={() => onFilterChange('all')}
-        />
-        <FilterTab
-          label="Pendientes"
-          active={filter === 'pending'}
-          onClick={() => onFilterChange('pending')}
-        />
-        <FilterTab
-          label="Historial"
-          active={filter === 'history'}
-          onClick={() => onFilterChange('history')}
-        />
-      </div>
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[15px] font-semibold text-midnight-900">
-          Buscar por evento o negocio
-        </span>
-        <input
-          type="search"
-          value={query}
-          onChange={handleSearchChange}
-          className="h-[52px] w-full rounded-xl border border-neutral-200 px-4 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
-        />
-      </label>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-neutral-500">Orden: urgencia y fecha</p>
-        <button
-          type="button"
-          disabled={loading || loadingMore || refreshing || refreshBlocked}
-          title={
-            refreshBlocked
-              ? 'Disponible cuando termine la decisión en curso'
-              : undefined
-          }
-          onClick={onRefresh}
-          className="h-11 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-brand-700 disabled:opacity-50"
-        >
-          {refreshing
-            ? 'Actualizando incidencias…'
-            : refreshResult?.error
-              ? 'Reintentar actualización'
-              : 'Actualizar'}
-        </button>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-end">
+          <StatusFilterDropdown value={filter} onChange={onFilterChange} />
+          <label className="flex flex-1 flex-col gap-1.5">
+            <span className="sr-only">Buscar por evento o negocio</span>
+            <div className="relative">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-neutral-500" />
+              <input
+                type="search"
+                value={query}
+                onChange={handleSearchChange}
+                placeholder="Buscar por evento o negocio"
+                className="h-9 w-full rounded-xl border border-neutral-200 pr-4 pl-11 text-sm hover:border-neutral-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+              />
+            </div>
+          </label>
+        </div>
+        <div className="flex items-center justify-between gap-2 sm:justify-end">
+          <p className="text-[13px] text-neutral-500">
+            Orden: más reciente primero
+          </p>
+          <button
+            type="button"
+            disabled={loading || loadingMore || refreshing || refreshBlocked}
+            title={
+              refreshBlocked
+                ? 'Disponible cuando termine la decisión en curso'
+                : undefined
+            }
+            onClick={onRefresh}
+            className="flex h-11 items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-brand-700 outline-none hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-50"
+          >
+            <RefreshIcon
+              className={`size-4 ${refreshing ? 'animate-spin' : ''}`}
+            />
+            {refreshing
+              ? 'Actualizando…'
+              : refreshResult?.error
+                ? 'Reintentar'
+                : 'Actualizar'}
+          </button>
+        </div>
       </div>
       {refreshResult?.error ? (
         <p role="alert" className="text-[13px] text-danger-600">
@@ -136,18 +133,7 @@ export function QueuePanel({
           Lista actualizada desde la primera página.
         </p>
       ) : null}
-      {selectedEventId &&
-      !loading &&
-      !events.some((event) => event.id === selectedEventId) ? (
-        <p className="text-[13px] text-neutral-500">
-          La incidencia abierta no está en las filas cargadas: puede estar en
-          otra página o fuera de este filtro.
-        </p>
-      ) : null}
-      <div
-        className="flex max-h-[500px] flex-col gap-1 overflow-y-auto"
-        aria-live="polite"
-      >
+      <div className="flex flex-col gap-3" aria-live="polite">
         {loading ? (
           <p className="text-sm text-neutral-500">Cargando incidencias…</p>
         ) : null}
@@ -159,18 +145,17 @@ export function QueuePanel({
         {!loading && !error && events.length === 0 ? (
           <p className="text-sm text-neutral-500">
             {hasMore
-              ? 'Sin incidencias decididas en los registros consultados. Carga más para seguir buscando.'
+              ? 'Sin más incidencias para este filtro en lo ya consultado. Carga más para seguir buscando.'
               : 'No hay incidencias para este filtro.'}
           </p>
         ) : null}
-        {events.map((event) => (
-          <CaseRow
-            key={event.id}
-            event={event}
-            selected={event.id === selectedEventId}
-            basePath={basePath}
-          />
-        ))}
+        <ul className="flex flex-col divide-y divide-neutral-200">
+          {events.map((event) => (
+            <li key={event.id}>
+              <HistoryRow event={event} basePath={basePath} />
+            </li>
+          ))}
+        </ul>
         {loadMoreError ? (
           <p role="alert" className="text-[13px] text-danger-600">
             No se pudo cargar la página siguiente. {loadMoreError}
@@ -179,6 +164,7 @@ export function QueuePanel({
         {!loading && !error && hasMore ? (
           <Button
             variant="secondary"
+            fullWidth={false}
             disabled={loadingMore}
             onClick={onLoadMore}
             className="shrink-0 disabled:opacity-50"
@@ -192,7 +178,7 @@ export function QueuePanel({
         ) : null}
         {!loading && !error && events.length > 0 ? (
           <p className="text-[13px] text-neutral-500">
-            {listStatus(events.length, hasMore, decidedOnly)}
+            {listStatus(events.length, hasMore)}
           </p>
         ) : null}
       </div>
@@ -200,42 +186,11 @@ export function QueuePanel({
   )
 }
 
-function listStatus(
-  count: number,
-  hasMore: boolean,
-  decidedOnly: boolean,
-): string {
+function listStatus(count: number, hasMore: boolean): string {
   const shown = count === 1 ? '1 incidencia' : `${count} incidencias`
-  if (!hasMore) return `Fin de resultados · ${shown}.`
-  return decidedOnly
-    ? `${shown} decididas en los registros consultados. Hay más por consultar.`
-    : `Mostrando ${shown}. Hay más resultados.`
-}
-
-function FilterTab({
-  label,
-  active,
-  onClick,
-}: {
-  label: string
-  active: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={`h-11 rounded-xl border px-3 text-sm font-semibold ${
-        active
-          ? 'border-brand-600 bg-brand-600 text-white'
-          : 'border-neutral-200 bg-white text-brand-700'
-      }`}
-    >
-      {label}
-    </button>
-  )
+  return hasMore
+    ? `Mostrando ${shown}. Hay más resultados.`
+    : `Fin de resultados · ${shown}.`
 }
 
 function relativeTime(iso: string): string {
@@ -249,38 +204,85 @@ function relativeTime(iso: string): string {
   return `Hace ${hours} h`
 }
 
-function CaseRow({
+/** También la usa TableroScreen para su vista previa de pendientes urgentes. */
+export function CaseRow({
   event,
-  selected,
   basePath,
 }: {
   event: EventSummary
-  selected: boolean
   basePath: string
 }) {
-  const ink = caseStatusInk(event.severity, event.review_status)
+  const badge = caseStatusBadge(event.severity, event.review_status)
+  const accent = caseStatusAccent(event.severity, event.review_status)
+  const isUrgent =
+    event.review_status === 'pending' && event.severity === 'high'
   return (
     <Link
       to={`${basePath}/incidencias/${event.id}`}
-      className={`flex min-h-24 w-full flex-col gap-0.5 rounded-lg border p-2 ${
-        selected
-          ? 'border-2 border-brand-600 bg-brand-50'
-          : 'border-neutral-200 bg-white hover:bg-neutral-50'
-      }`}
+      className="flex min-h-24 w-full min-w-0 overflow-hidden rounded-lg border border-neutral-200 bg-white outline-none hover:border-neutral-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
     >
-      <p className={`text-xs font-semibold ${ink}`}>
-        {describeCaseStatus(event.severity, event.review_status)}
-      </p>
-      <p className="text-sm font-semibold text-neutral-900">
-        {describeEventType(event.type)}
-      </p>
-      <p className="text-[13px] text-neutral-700">
+      <span aria-hidden="true" className={`w-1.5 shrink-0 ${accent}`} />
+      <span className="flex min-w-0 flex-1 flex-col gap-1 p-2">
+        <span className="flex items-center gap-1.5">
+          <span
+            className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge}`}
+          >
+            {describeCaseStatus(event.severity, event.review_status)}
+          </span>
+          {isUrgent ? (
+            <AlertTriangleIcon className="size-3.5 shrink-0 text-danger-600" />
+          ) : null}
+        </span>
+        <span className="text-sm font-semibold text-neutral-900">
+          {describeEventType(event.type)}
+        </span>
+        <span className="flex items-center gap-1 truncate text-[13px] text-neutral-700">
+          <CameraIcon className="size-3.5 shrink-0 text-neutral-500" />
+          {event.business.name} · {event.camera.zone}
+        </span>
+        <span className="text-xs font-medium text-neutral-500">
+          {relativeTime(event.occurred_at)} · {describeSeverity(event.severity)}
+        </span>
+      </span>
+    </Link>
+  )
+}
+
+/** Fila densa de una sola columna para Historial, como un registro de navegación. */
+function HistoryRow({
+  event,
+  basePath,
+}: {
+  event: EventSummary
+  basePath: string
+}) {
+  const badge = caseStatusBadge(event.severity, event.review_status)
+  const accent = caseStatusAccent(event.severity, event.review_status)
+  return (
+    <Link
+      to={`${basePath}/incidencias/${event.id}`}
+      className="flex items-center gap-3 px-2 py-3 outline-none hover:bg-neutral-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600"
+    >
+      <span
+        aria-hidden="true"
+        className={`size-2 shrink-0 rounded-full ${accent}`}
+      />
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="truncate text-sm font-semibold text-neutral-900">
+          {describeEventType(event.type)}
+        </span>
+        <span
+          className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge}`}
+        >
+          {describeCaseStatus(event.severity, event.review_status)}
+        </span>
+      </span>
+      <span className="hidden shrink-0 truncate text-xs text-neutral-500 sm:block">
         {event.business.name} · {event.camera.zone}
-      </p>
-      <p className="text-xs font-medium text-neutral-700">
-        {relativeTime(event.occurred_at)} · {event.id} ·{' '}
-        {describeSeverity(event.severity)}
-      </p>
+      </span>
+      <span className="shrink-0 text-xs text-neutral-500">
+        {relativeTime(event.occurred_at)}
+      </span>
     </Link>
   )
 }

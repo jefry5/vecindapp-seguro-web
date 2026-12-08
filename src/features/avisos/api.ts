@@ -1,19 +1,63 @@
-import { apiRequest } from '@/shared/api/httpClient'
-import { isNoticePage, type NoticePage } from './types'
+﻿import { apiRequest } from '@/shared/api/httpClient'
+import {
+  isAckResult,
+  isNotice,
+  isNoticePage,
+  type AckResult,
+  type Notice,
+  type NoticePage,
+} from './types'
 
-// NTF-LIST (contratos-api.md rev. 1.3, línea 4047). kind="authority": los
-// avisos que le llegaron a esta cuenta como autoridad. NTF-ACK/
-// SUBSCRIBE/UNSUBSCRIBE no están wireados: Figma (556:2099) no muestra un
-// control de "Entendido" en este panel y la suscripción push real exige
-// un service worker/VAPID fuera del alcance de este incremento.
+export type ListOptions = {
+  cursor?: string
+  limit?: number
+  unread?: boolean
+  signal?: AbortSignal
+}
+
 export async function listAuthorityNotices(
-  signal?: AbortSignal,
+  options: ListOptions = {},
 ): Promise<NoticePage> {
-  const data = await apiRequest<unknown>('/api/v1/me/notices?kind=authority', {
-    signal,
+  const query = new URLSearchParams({ kind: 'authority' })
+  if (options.cursor !== undefined) query.set('cursor', options.cursor)
+  if (options.limit !== undefined) query.set('limit', String(options.limit))
+  if (options.unread !== undefined) query.set('unread', String(options.unread))
+  const data = await apiRequest<unknown>(`/api/v1/me/notices?${query}`, {
+    signal: options.signal,
   })
-  if (!isNoticePage(data)) {
-    throw new Error('Respuesta de NTF-LIST no coincide con el contrato.')
-  }
+  if (!isNoticePage(data)) throw new Error('Respuesta de avisos no válida.')
+  return data
+}
+
+export async function getAuthorityNotice(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<Notice> {
+  const data = await apiRequest<unknown>(
+    `/api/v1/me/notices/${encodeURIComponent(eventId)}`,
+    { signal },
+  )
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    !('kind' in data) ||
+    data.kind !== 'authority' ||
+    !('notice' in data) ||
+    !isNotice(data.notice)
+  )
+    throw new Error('Detalle de aviso no válido.')
+  return data.notice
+}
+
+export async function acknowledgeNotice(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<AckResult> {
+  const data = await apiRequest<unknown>(
+    `/api/v1/me/notices/${encodeURIComponent(eventId)}/acknowledgment`,
+    { method: 'PUT', signal },
+  )
+  if (!isAckResult(data) || data.event_id !== eventId)
+    throw new Error('Respuesta de lectura no válida.')
   return data
 }

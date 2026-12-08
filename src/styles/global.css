@@ -6,7 +6,18 @@
  * Añade un color o fuente aquí solo cuando lo use una pantalla real.
  */
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: 'Public Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Escala más contenida: paneles y controles con esquinas marcadas en vez
+     de las muy redondeadas por defecto, acorde a un panel de operaciones
+     (no a una app de consumo). rounded-full (insignias/avatar) no cambia. */
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.375rem;
+  --radius-2xl: 0.5rem;
+
+  /* Tarjetas planas con borde en vez de sombra decorativa; se conserva la
+     sombra de superposición real (menús, diálogos) en --shadow-md y superior. */
+  --shadow-sm: 0 0 #0000;
 
   --color-neutral-0: #ffffff;
   --color-neutral-50: #f6f8fb;
@@ -23,4 +34,76 @@
   --color-danger-50: #fff0f1;
   --color-warning-700: #9b5a00;
   --color-success-600: #087d73;
+}
+
+@layer base {
+  body {
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Microinteracción consistente en toda la app: estados de color y sombra
+     se sienten (no saltan) sin animar layout ni afectar el rendimiento. */
+  a,
+  button,
+  input,
+  textarea,
+  select,
+  [role='tab'] {
+    transition-property:
+      background-color, border-color, color, box-shadow, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  button:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  /* Scrollbar discreto para los paneles internos (bandeja de incidencias,
+     diálogos largos); el navegador sigue controlando el desplazamiento. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-neutral-200) transparent;
+  }
+}
+
+@keyframes dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.animate-dialog-backdrop {
+  animation: dialog-backdrop-in 150ms ease-out;
+}
+
+.animate-dialog-content {
+  animation: dialog-content-in 180ms ease-out;
+}
+
+@keyframes sidebar-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-sidebar-in {
+  animation: sidebar-in 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dialog-backdrop,
+  .animate-dialog-content,
+  .animate-sidebar-in {
+    animation: none;
+  }
 }

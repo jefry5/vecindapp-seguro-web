@@ -1,3 +1,4 @@
+import type { CorrectionIntent } from './correctionIntents'
 import { apiRequest, createIdempotencyKey } from '@/shared/api/httpClient'
 import type { DecisionIntent } from './decisionIntents'
 import {
@@ -29,6 +30,9 @@ export async function listEvents(
   if (filter.reviewStatus) params.set('review_status', filter.reviewStatus)
   if (filter.q) params.set('q', filter.q)
   if (filter.cursor) params.set('cursor', filter.cursor)
+  // Sin esto, `summary` (pendientes del ámbito bajo estos mismos filtros) no
+  // viaja en la respuesta: el servicio solo lo calcula si se pide explícito.
+  params.set('include_summary', 'true')
   const query = params.toString()
   const data = await apiRequest<unknown>(
     `/api/v1/events${query ? `?${query}` : ''}`,
@@ -111,4 +115,29 @@ export async function retryDelivery(
       body: { revision },
     },
   )
+}
+
+export async function correctDecision(intent: CorrectionIntent): Promise<void> {
+  const data = await apiRequest<unknown>(
+    `/api/v1/events/${encodeURIComponent(intent.eventId)}/corrections`,
+    {
+      method: 'POST',
+      idempotencyKey: intent.idempotencyKey,
+      body: {
+        target_status: intent.targetStatus,
+        reason: intent.reason,
+        expected_version: intent.expectedVersion,
+      },
+    },
+  )
+  if (typeof data !== 'object' || data === null)
+    throw new Error('Respuesta de correcci?n inv?lida.')
+  const result = data as Record<string, unknown>
+  if (
+    result.event_id !== intent.eventId ||
+    result.review_status !== 'pending' ||
+    result.version !== intent.expectedVersion + 1
+  ) {
+    throw new Error('Respuesta de correcci?n inv?lida.')
+  }
 }
