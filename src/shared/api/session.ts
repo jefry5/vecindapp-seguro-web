@@ -34,10 +34,11 @@ export async function getCurrentAccount(
 
 export async function updatePreferences(
   preferences: Preferences,
+  signal?: AbortSignal,
 ): Promise<Preferences> {
   const data = await apiRequest<{ preferences: unknown }>(
     '/api/v1/me/preferences',
-    { method: 'PUT', body: preferences },
+    { method: 'PUT', body: preferences, signal },
   )
   if (!isPreferences(data.preferences)) {
     throw new Error('Respuesta de AUTH-PREFS no coincide con el contrato.')

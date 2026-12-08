@@ -3,13 +3,15 @@ import { useOperatorSession } from '@/shared/context/OperatorSessionContext'
 import { Dialog } from '@/shared/components/Dialog'
 import { Button } from '@/shared/components/Button'
 import { ApiError, describeApiError } from '@/shared/api/httpClient'
-import { updatePreferences } from '@/shared/api/session'
 import type { Preferences } from '@/shared/api/types'
 
 type PreferenciasDialogProps = {
   preferences: Preferences
   onClose: () => void
-  onChanged: (preferences: Preferences) => void
+  onSave: (intent: Partial<Preferences>) => Promise<void>
+  onTestSound: () => Promise<void> | undefined
+  audioMessage: 'blocked' | 'error' | 'busy' | null
+  syncUnavailable: boolean
 }
 
 // Figma: 556:2060 "Preferencias" y 556:2076 "Permiso de notificaciones"
@@ -18,7 +20,10 @@ type PreferenciasDialogProps = {
 export function PreferenciasDialog({
   preferences,
   onClose,
-  onChanged,
+  onSave,
+  onTestSound,
+  audioMessage,
+  syncUnavailable,
 }: PreferenciasDialogProps) {
   const [requestingPermission, setRequestingPermission] = useState(false)
 
@@ -35,7 +40,10 @@ export function PreferenciasDialog({
     <PreferenciasView
       preferences={preferences}
       onClose={onClose}
-      onChanged={onChanged}
+      onSave={onSave}
+      onTestSound={onTestSound}
+      audioMessage={audioMessage}
+      syncUnavailable={syncUnavailable}
       onRequestPermission={() => setRequestingPermission(true)}
     />
   )
@@ -44,12 +52,18 @@ export function PreferenciasDialog({
 function PreferenciasView({
   preferences,
   onClose,
-  onChanged,
+  onSave,
+  onTestSound,
+  audioMessage,
+  syncUnavailable,
   onRequestPermission,
 }: {
   preferences: Preferences
   onClose: () => void
-  onChanged: (preferences: Preferences) => void
+  onSave: (intent: Partial<Preferences>) => Promise<void>
+  onTestSound: () => Promise<void> | undefined
+  audioMessage: 'blocked' | 'error' | 'busy' | null
+  syncUnavailable: boolean
   onRequestPermission: () => void
 }) {
   const { onSessionExpired } = useOperatorSession()
@@ -62,17 +76,17 @@ function PreferenciasView({
     setSaving(true)
     setError(undefined)
     try {
-      const next = await updatePreferences({
-        ...preferences,
-        sound: !preferences.sound,
-      })
-      onChanged(next)
+      await onSave({ sound: !preferences.sound })
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onSessionExpired()
         return
       }
-      setError(describeApiError(err))
+      setError(
+        err instanceof Error && !(err instanceof ApiError)
+          ? err.message
+          : describeApiError(err),
+      )
     } finally {
       setSaving(false)
     }
@@ -106,12 +120,30 @@ function PreferenciasView({
         onClick={() => void toggleSound()}
       >
         {preferences.sound
-          ? 'Desactivar sonido para urgentes'
-          : 'Activar sonido para urgentes'}
+          ? 'Desactivar sonido para incidencias'
+          : 'Activar sonido para incidencias'}
       </Button>
       <p className="text-xs text-neutral-500">
-        Un sonido por urgente. Los avisos visuales permanecen.
+        Reproduce un sonido breve cuando se detectan nuevas incidencias.
       </p>
+      <Button variant="secondary" onClick={() => void onTestSound()}>
+        Probar sonido
+      </Button>
+      {audioMessage ? (
+        <p role="status" className="text-xs text-neutral-500">
+          {audioMessage === 'blocked'
+            ? 'El navegador no permitió reproducir el sonido. Selecciona “Probar sonido” para intentarlo de nuevo.'
+            : audioMessage === 'busy'
+              ? 'Hay un sonido en curso. Inténtalo de nuevo en un momento.'
+              : 'No se pudo reproducir el sonido. Vuelve a intentarlo.'}
+        </p>
+      ) : null}
+      {syncUnavailable ? (
+        <p role="status" className="text-xs text-neutral-500">
+          La sincronización inmediata de preferencias entre pestañas no está
+          disponible.
+        </p>
+      ) : null}
       <p className="text-sm text-neutral-900">
         Fuera de la web: aviso discreto, sin detalles del caso.
       </p>

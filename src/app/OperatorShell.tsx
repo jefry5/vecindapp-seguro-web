@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
@@ -26,6 +27,8 @@ import { CloseIcon } from '@/shared/components/icons'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { OperatorSessionContext } from '@/shared/context/OperatorSessionContext'
+import { PreferencesCoordinator } from './preferencesCoordinator'
+import { IncidentAudio, type AudioMessage } from './incidentAudio'
 
 type DialogKind = 'cuenta' | 'avisos' | 'preferencias' | null
 
@@ -52,6 +55,11 @@ function OperatorSession() {
   const [storageWarning, setStorageWarning] = useState(isPersistenceUnavailable)
   const [dialog, setDialog] = useState<DialogKind>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [audioMessage, setAudioMessage] = useState<AudioMessage>(null)
+  const [syncUnavailable, setSyncUnavailable] = useState(false)
+  const audio = useRef<IncidentAudio | null>(null)
+  const coordinator = useRef<PreferencesCoordinator | null>(null)
+  const preferencesRef = useRef(preferences)
   const notices = useNotices(
     Boolean(hasToken && account && preferences),
     online,
@@ -69,6 +77,40 @@ function OperatorSession() {
       })
     }
   }, [navigate])
+
+  useEffect(() => {
+    if (!account) return
+    const player = new IncidentAudio(
+      account.id,
+      getSessionRevision(),
+      () => Boolean(preferencesRef.current?.sound),
+      setAudioMessage,
+    )
+    const sync = new PreferencesCoordinator(
+      account.id,
+      (next) => {
+        preferencesRef.current = next
+        if (!next.sound) player.disableAutomatic()
+        setPreferences(next)
+      },
+      () => setSyncUnavailable(true),
+    )
+    audio.current = player
+    coordinator.current = sync
+    const prepareAudio = (event: Event) => {
+      if (event.isTrusted) player.prepare()
+    }
+    document.addEventListener('pointerdown', prepareAudio)
+    document.addEventListener('keydown', prepareAudio)
+    return () => {
+      document.removeEventListener('pointerdown', prepareAudio)
+      document.removeEventListener('keydown', prepareAudio)
+      player.dispose()
+      sync.dispose()
+      if (audio.current === player) audio.current = null
+      if (coordinator.current === sync) coordinator.current = null
+    }
+  }, [account])
 
   useEffect(() => {
     if (!sidebarOpen) return
@@ -94,6 +136,7 @@ function OperatorSession() {
           return
         }
         setAccount(result.account)
+        preferencesRef.current = result.preferences
         setPreferences(result.preferences)
       })
       .catch((error: unknown) => {
@@ -129,6 +172,10 @@ function OperatorSession() {
     // logout() olvida el token local aunque la revocación falle; en ambos
     // casos se vuelve al acceso.
     let notice: string | undefined
+    audio.current?.dispose()
+    coordinator.current?.dispose()
+    audio.current = null
+    coordinator.current = null
     try {
       await logout()
     } catch {
@@ -280,7 +327,16 @@ function OperatorSession() {
         <PreferenciasDialog
           preferences={preferences}
           onClose={() => setDialog(null)}
-          onChanged={setPreferences}
+          onSave={async (intent) => {
+            if (!coordinator.current)
+              throw new Error(
+                'Preferencias no disponibles. Inténtalo de nuevo.',
+              )
+            await coordinator.current.save(intent)
+          }}
+          onTestSound={() => audio.current?.test()}
+          audioMessage={audioMessage}
+          syncUnavailable={syncUnavailable}
         />
       ) : null}
       {dialog === 'avisos' ? (
